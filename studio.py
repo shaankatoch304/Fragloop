@@ -438,15 +438,15 @@ def load_strip(path):
             for i in range(STRIP_FRAMES)]
 
 
-def build_strip(path):
+def build_strip(path, duration_fn=None, size_fn=None):
     """Extract the filmstrip once, then reuse it from the cache."""
     dest = strip_cache_path(path)
     if dest is None:
         return None
     if dest.exists():
         return dest
-    total = duration(path)
-    width, height = video_size(path)
+    total = (duration_fn or duration)(path)
+    width, height = (size_fn or video_size)(path)
     if total <= 0 or width <= 0 or height <= 0:
         return None
     frame_h = max(2, round(STRIP_WIDTH * height / width))
@@ -600,13 +600,15 @@ class StripCache:
             if key in self._queued:
                 return
             self._queued.add(key)
-        self._queue.put(path)
+        # Capture the probes now, so a later monkeypatch or reload cannot
+        # change how an already queued job runs.
+        self._queue.put((path, duration, video_size))
 
     def _work(self):
         while True:
-            path = self._queue.get()
+            path, duration_fn, size_fn = self._queue.get()
             try:
-                build_strip(path)
+                build_strip(path, duration_fn, size_fn)
             except Exception:
                 pass
             with self._lock:
@@ -1778,7 +1780,7 @@ class TrimTimeline(QWidget):
             self.start, self.end = self.split_base[0], self.split_at
         else:
             self.start, self.end = self.split_at, self.split_base[1]
-        self.playhead = self.split_at
+        self.playhead = self.start
         self.changed.emit(self.start, self.end)
         self.seeked.emit(self.playhead)
         self.update()

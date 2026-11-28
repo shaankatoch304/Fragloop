@@ -103,10 +103,12 @@ def test_thumbnail_loading_is_async(root):
         time.sleep(0.2)
         return 10.0
 
-    original = (studio.thumbnail, studio.duration, studio._thumbnail_loader)
+    original = (studio.thumbnail, studio.duration, studio._thumbnail_loader,
+                studio.strip_cache)
     studio.thumbnail = slow_thumbnail
     studio.duration = slow_duration
     studio._thumbnail_loader = studio.ThumbnailLoader()  # no earlier jobs
+    studio.strip_cache = lambda: SimpleNamespace(request=lambda path: None)
     row = None
     try:
         before = time.monotonic()
@@ -123,8 +125,8 @@ def test_thumbnail_loading_is_async(root):
               "thumbnail never arrived")
     finally:
         release.set()
-        (studio.thumbnail, studio.duration,
-         studio._thumbnail_loader) = original
+        (studio.thumbnail, studio.duration, studio._thumbnail_loader,
+         studio.strip_cache) = original
         if row is not None:
             row.close()
             row.deleteLater()
@@ -994,6 +996,8 @@ def test_trim(root):
         split.timeline.keep("left")
         check(split.timeline.start == 0.0 and split.timeline.end == 30.0,
               "dialog split did not switch sides")
+        check(split.timeline.playhead == 0.0,
+              "split preview did not jump to the kept part")
         check(split.start.text() == "0:00.000",
               "start field not synced after split")
         check(split.end.text() == "0:30.000",
