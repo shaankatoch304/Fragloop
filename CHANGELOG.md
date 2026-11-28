@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Thumbnails and clip durations are built off the UI thread, so opening a
+  large library no longer freezes the window.
+- A replay save still includes audio when ffprobe cannot report the concat
+  duration.
+- A replay buffer that gives up after repeated ffmpeg failures now stops its
+  audio capture threads instead of leaving them writing forever.
+- Quitting waits for an in-progress replay save and removes leftover
+  `.part.mp4` files.
+- The tray's "Open Fragloop folder" action works again.
+- Changing the bitrate applies once after the slider settles; the brief buffer
+  restart gap is cut from replay audio so sound stays in sync.
+- A replay saved right after the buffer restarted no longer fails on the empty
+  segment that restart leaves behind.
+
 ## 0.4.3 - 2026-11-27
 
 - Preferences pages now use the same near-black background as the main

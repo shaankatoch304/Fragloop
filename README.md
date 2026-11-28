@@ -93,7 +93,8 @@ in the library. The replay length (1–15 minutes) and video bitrate
 3. WASAPI loopback writes 48 kHz stereo PCM into rotating five-minute chunks,
    padded against the wall clock so silence does not shift the timeline.
 4. A replay save concatenates the newest segments for the chosen length, trims
-   the matching audio tail, and remuxes video (copy) plus AAC audio into an MP4.
+   the matching audio tail (minus any bitrate-restart gap), and remuxes video
+   (copy) plus AAC audio into an MP4.
 5. The engine runs as a tray process; `Fragloop.exe` opens the window and starts
    the engine as a child process, so a window crash cannot stop a recording.
 

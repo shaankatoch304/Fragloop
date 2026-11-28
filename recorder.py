@@ -221,6 +221,7 @@ _buf_audio_fh = None
 _buf_audio_lock = threading.Lock()
 _buf_rate = 48000
 _buf_channels = 2
+_buffer_cuts = []              # audio byte ranges lost to buffer restarts
 
 _mic_stop = threading.Event()
 _mic_ready = threading.Event()
@@ -699,7 +700,29 @@ def _mic_loop():
         _mic_fh = None
 
 
-def _pcm_tail(pattern, rate, channels, dur, end_time, sync):
+def _apply_cuts(data, path, cuts):
+    """Drop PCM samples written while the video pipeline was restarting."""
+    ranges = []
+    for start, first, end, last in cuts:
+        if path == start == end:
+            ranges.append((first, last))
+        elif path == start:
+            ranges.append((first, len(data)))
+        elif path == end:
+            ranges.append((0, last))
+    if not ranges:
+        return data
+    out, cursor = [], 0
+    for first, last in sorted(ranges):
+        first, last = max(first, cursor), min(last, len(data))
+        if last > first:
+            out.append(data[cursor:first])
+            cursor = last
+    out.append(data[cursor:])
+    return b"".join(out)
+
+
+def _pcm_tail(pattern, rate, channels, dur, end_time, sync, cuts=()):
     """Build a WAV holding the last `dur` seconds of `pattern` PCM files."""
     frame_bytes = channels * 2
     need = int(dur * rate) * frame_bytes
@@ -708,6 +731,11 @@ def _pcm_tail(pattern, rate, channels, dur, end_time, sync):
     # a little extra because captured audio runs early vs. the video.
     drop = max(0, int((time.time() - end_time + sync) * rate)) * frame_bytes
     keep = need + drop
+    cuts = tuple(cuts)
+    # Restart gaps are removed below, so read that much extra audio.
+    extra = sum(max(0, last - first) if start == end
+                else rate * frame_bytes * 5
+                for start, first, end, last in cuts)
     files = sorted(BUFFER_DIR.glob(pattern))
     chunks, total = [], 0
     for p in reversed(files):
@@ -715,13 +743,24 @@ def _pcm_tail(pattern, rate, channels, dur, end_time, sync):
             data = p.read_bytes()
         except OSError:
             continue
-        chunks.append(data)
+        chunks.append((p, data))
         total += len(data)
-        if total >= keep + rate * frame_bytes:
+        if total >= keep + extra + rate * frame_bytes:
             break
-    data = b"".join(reversed(chunks))
-    if drop and drop < len(data):
-        data = data[:-drop]
+    # Trim the audio recorded after the last closed segment *before* cutting
+    # restart gaps: a gap inside that tail would otherwise be cut twice and
+    # shift the whole replay early.
+    while chunks and drop:
+        p, data = chunks[0]
+        if len(data) <= drop:
+            drop -= len(data)
+            chunks.pop(0)
+        else:
+            chunks[0] = (p, data[:-drop])
+            drop = 0
+    if cuts:
+        chunks = [(p, _apply_cuts(data, p, cuts)) for p, data in chunks]
+    data = b"".join(reversed([data for _, data in chunks]))
     data = data[-need:]
     if len(data) < need:
         # buffer just started: pad the start so the track stays aligned
@@ -735,7 +774,7 @@ def _pcm_tail(pattern, rate, channels, dur, end_time, sync):
     return path
 
 
-def _buffer_audio_tail(dur, end_time, manual=False):
+def _buffer_audio_tail(dur, end_time, manual=False, cuts=()):
     """Build a WAV holding the last `dur` seconds of buffer audio."""
     with _buf_audio_lock:
         rate, channels = _buf_rate, _buf_channels
@@ -752,10 +791,11 @@ def _buffer_audio_tail(dur, end_time, manual=False):
             _buf_audio_fh.flush()
         except Exception:
             pass
-    return _pcm_tail("aud_*.pcm", rate, channels, dur, end_time, sync)
+    return _pcm_tail("aud_*.pcm", rate, channels, dur, end_time, sync,
+                     cuts=cuts)
 
 
-def _mic_tail(dur, end_time, manual=False):
+def _mic_tail(dur, end_time, manual=False, cuts=()):
     """Build the mic WAV for the same window, or None when it is off."""
     if _mic_setting() is None:
         return None
@@ -776,7 +816,37 @@ def _mic_tail(dur, end_time, manual=False):
     if sync is None:
         sync = next((v for k, v in AUDIO_SYNC_BY_DEVICE.items()
                      if k in dev_name), MIC_SYNC_SECONDS)
-    return _pcm_tail("mic_*.pcm", rate, channels, dur, end_time, sync)
+    return _pcm_tail("mic_*.pcm", rate, channels, dur, end_time, sync,
+                     cuts=cuts)
+
+
+def _audio_marks():
+    """Byte positions in the open PCM files, used to cut a restart gap."""
+    marks = {}
+    with _buf_audio_lock:
+        try:
+            _buf_audio_pad()
+            if _buf_audio_fh is not None:
+                marks["aud"] = (Path(_buf_audio_fh.name), _buf_audio_fh.tell())
+        except Exception:
+            pass
+    with _mic_lock:
+        try:
+            if _mic_fh is not None:
+                _pcm_pad(_mic_fh, _mic_state)
+                marks["mic"] = (Path(_mic_fh.name), _mic_fh.tell())
+        except Exception:
+            pass
+    return marks
+
+
+def _record_audio_cut(before, after):
+    """Remember audio written between two marks so a replay can drop it."""
+    for key, (end_path, end_off) in after.items():
+        start_path, start_off = before.get(key, (end_path, 0))
+        if start_path == end_path and end_off <= start_off:
+            continue
+        _buffer_cuts.append((start_path, start_off, end_path, end_off))
 
 
 def _audio_args(wav, mic):
@@ -808,6 +878,23 @@ def _probe_duration(path):
         return 0.0
 
 
+def _replay_duration(probed, segment_count):
+    """A failed probe must not mute the replay; closed segments are 2 s each."""
+    return probed if probed > 1 else segment_count * SEGMENT_SECONDS
+
+
+def _closed_segments():
+    """Segments with data, oldest first; a restart can leave an empty one."""
+    segs = []
+    for p in sorted(BUFFER_DIR.glob("buf_*.mkv")):
+        try:
+            if p.stat().st_size:
+                segs.append(p)
+        except OSError:
+            pass
+    return segs
+
+
 def _prune_buffer():
     # A long save reads the oldest segments for many seconds; deleting them
     # underneath ffmpeg either breaks the save or kills this thread via
@@ -834,6 +921,12 @@ def _prune_buffer():
                     p.unlink(missing_ok=True)
                 except OSError:
                     pass
+    if _buffer_cuts:
+        try:
+            _buffer_cuts[:] = [c for c in _buffer_cuts
+                               if c[0].exists() or c[2].exists()]
+        except OSError:
+            pass
     try:
         # Keep 25% headroom over the configured bitrate, so a high slider
         # value cannot fill the disk before the buffer is pruned.
@@ -847,12 +940,40 @@ def _prune_buffer():
         pass
 
 
+def _buffer_fail(log_message, user_message):
+    """Stop the audio threads too; without video they would write forever."""
+    _log(log_message)
+    _notify(user_message)
+    _buffer_stop_all()
+
+
+def _bitrate_settled(current, wait=1.5):
+    """Return the new bitrate once the slider has held it for `wait` seconds."""
+    target = _video_bitrate()
+    if target == current:
+        return None
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if _buffer_stop.is_set():
+            return None
+        time.sleep(min(0.2, wait / 2))
+        latest = _video_bitrate()
+        if latest == current:
+            return None
+        if latest != target:
+            target = latest
+            end = time.monotonic() + wait
+    return target
+
+
 def _buffer_supervisor():
     global _buffer_proc, _buffer_on
     fails = 0
+    pending_cut = None
     while not _buffer_stop.is_set():
         fps = _display_hz() or RECORD_FPS
         mbps = _video_bitrate()
+        prefix = f"buf_{int(time.time() * 1000)}_"
         cmd = [
             str(FFMPEG), "-hide_banner", "-loglevel", "warning", "-y",
             "-nostdin",
@@ -874,7 +995,7 @@ def _buffer_supervisor():
             "-f", "segment", "-segment_time", str(SEGMENT_SECONDS),
             "-segment_format", "matroska",
             "-reset_timestamps", "1",
-            str(BUFFER_DIR / f"buf_{int(time.time())}_%06d.mkv"),
+            str(BUFFER_DIR / f"{prefix}%06d.mkv"),
         ]
         log = None
         try:
@@ -883,20 +1004,41 @@ def _buffer_supervisor():
                 cmd, stdout=subprocess.DEVNULL, stderr=log,
                 creationflags=subprocess.CREATE_NO_WINDOW)
         except OSError as e:
-            _log(f"buffer ffmpeg could not start: {e!r}")
-            _notify("Replay buffer could not start - see recorder.log")
-            _buffer_on = False
+            _buffer_fail(f"buffer ffmpeg could not start: {e!r}",
+                         "Replay buffer could not start - see recorder.log")
             return
         finally:
             if log:
                 log.close()  # the child keeps its own handle
+        if pending_cut is not None:
+            # End the cut at the new run's first frame, not merely at the
+            # process start: ffmpeg needs a moment to produce it.
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                try:
+                    first = next(BUFFER_DIR.glob(prefix + "*.mkv"))
+                except StopIteration:
+                    first = None
+                except OSError:
+                    first = None
+                if first is not None:
+                    try:
+                        if first.stat().st_size > 0:
+                            break
+                    except OSError:
+                        pass
+                if _buffer_proc.poll() is not None:
+                    break
+                time.sleep(0.05)
+            _record_audio_cut(pending_cut, _audio_marks())
+            pending_cut = None
         started = time.time()
         _log(f"buffer ffmpeg started at {fps} fps, {mbps} Mbps")
         changed = False
         while _buffer_proc.poll() is None and not _buffer_stop.is_set():
             time.sleep(1)
             _prune_buffer()
-            if _video_bitrate() != mbps:
+            if _bitrate_settled(mbps) is not None:
                 changed = True
                 break
         if _buffer_proc.poll() is None:
@@ -910,6 +1052,7 @@ def _buffer_supervisor():
         if changed:
             _log("video bitrate changed; restarting buffer")
             fails = 0
+            pending_cut = _audio_marks()
             continue
         # A crash right after start means the pipeline is broken (missing
         # NVENC session, bad folder permission); don't spin forever silently.
@@ -917,10 +1060,10 @@ def _buffer_supervisor():
         _log(f"buffer ffmpeg exited ({_buffer_proc.returncode}), "
              f"restarting (fail {fails})")
         if fails >= 5:
-            _log("replay buffer stopped: ffmpeg keeps failing")
-            _notify("Replay buffer stopped - see recorder.log")
-            _buffer_on = False
+            _buffer_fail("replay buffer stopped: ffmpeg keeps failing",
+                         "Replay buffer stopped - see recorder.log")
             return
+        pending_cut = _audio_marks()
         time.sleep(2 if fails == 0 else min(30, 2 ** fails))
 
 
@@ -939,6 +1082,7 @@ def _buffer_start():
             p.unlink()
         except OSError:
             pass
+    _buffer_cuts.clear()
     _buffer_stop.clear()
     _buf_audio_stop.clear()
     _mic_stop.clear()
@@ -972,6 +1116,8 @@ _save_lock = threading.Lock()
 
 
 def _buffer_save(icon=None, item=None):
+    if _quitting:
+        return
     # Never run this on the hotkey thread: a long save takes 10-20 s, and
     # before this any exception there killed Alt+G/Alt+P for good.
     threading.Thread(target=_save_replay, daemon=True).start()
@@ -989,13 +1135,13 @@ def _save_replay():
         return
     tmp = listfile = wav = mic = part = None
     try:
+        if _quitting:
+            return
         if not _buffer_on:
             _log("replay save skipped: buffer off")
             _notify("Replay buffer is off")
             return
-        segs = sorted(BUFFER_DIR.glob("buf_*.mkv"))
-        if segs and segs[-1].stat().st_size == 0:
-            segs = segs[:-1]  # just created, no header yet
+        segs = _closed_segments()
         # An open segment's mtime keeps moving while concat reads it, which
         # made one replay play ~0.1 s late. Use only finished segments.
         if segs and time.time() - segs[-1].stat().st_mtime < 0.3:
@@ -1062,15 +1208,15 @@ def _save_replay():
             _log("replay save: concat failed")
             _notify("Replay save failed - see recorder.log")
             return
-        dur = _probe_duration(tmp)
+        dur = _replay_duration(_probe_duration(tmp), len(chosen))
         _log(f"replay save: concat {dur:.1f}s")
-        if dur > 1:
-            # The segment mtime trails its last frame by the encoder queue.
-            # Add that lag back or replay audio plays early.
-            wav = _buffer_audio_tail(dur, chosen[-1].stat().st_mtime
-                                     + REPLAY_MTIME_LAG)
-            mic = _mic_tail(dur, chosen[-1].stat().st_mtime
-                            + REPLAY_MTIME_LAG)
+        cuts = tuple(_buffer_cuts)
+        # The segment mtime trails its last frame by the encoder queue.
+        # Add that lag back or replay audio plays early.
+        wav = _buffer_audio_tail(dur, chosen[-1].stat().st_mtime
+                                 + REPLAY_MTIME_LAG, cuts=cuts)
+        mic = _mic_tail(dur, chosen[-1].stat().st_mtime
+                        + REPLAY_MTIME_LAG, cuts=cuts)
         cmd = [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
                "-i", str(tmp)]
         ain, amap = _audio_args(wav, mic)
@@ -1098,6 +1244,18 @@ def _save_replay():
                     p.unlink(missing_ok=True)
         finally:
             _save_lock.release()
+
+
+def _wait_for_save():
+    """Quit must not leave a save running or a .part.mp4 behind."""
+    with _save_lock:
+        pass
+    for folder in (REPLAY_DIR, RECORD_DIR):
+        for part in folder.glob("*.part.mp4"):
+            try:
+                part.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _screenshot(icon=None, item=None):
@@ -1409,7 +1567,15 @@ def _quit(icon=None, item=None):
         if _recording:
             _stop()
     _buffer_stop_all()
+    _wait_for_save()
     _icon.stop()
+
+
+def _open_folder(icon=None, item=None):
+    try:
+        os.startfile(str(OUT_DIR))
+    except OSError as e:
+        _log(f"could not open folder: {e!r}")
 
 
 def _open_log(icon=None, item=None):
@@ -1439,7 +1605,7 @@ def main():
                              checked=lambda item: _buffer_on),
             pystray.MenuItem("Microphone on/off", _toggle_mic,
                              checked=lambda item: _mic_setting() is not None),
-            pystray.MenuItem("Open Fragloop folder", lambda: os.startfile(str(OUT_DIR))),
+            pystray.MenuItem("Open Fragloop folder", _open_folder),
             pystray.MenuItem("Open recorder log", _open_log),
             pystray.MenuItem("Quit", _quit),
         ),

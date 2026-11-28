@@ -6,6 +6,7 @@ Videos\\Captures. Double-click a clip to play it.
 import ctypes
 import math
 import os
+import queue
 import random
 import shutil
 import subprocess
@@ -15,8 +16,9 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import (QByteArray, QEasingCurve, QEvent,
-                            QFileSystemWatcher, QPointF, QRectF, QSettings,
-                            QSize, Signal, Qt, QTimer, QVariantAnimation)
+                            QFileSystemWatcher, QObject, QPointF, QRectF,
+                            QSettings, QSize, Signal, Qt, QTimer,
+                            QVariantAnimation)
 from PySide6.QtGui import (QColor, QCursor, QIcon, QImage, QImageReader,
                            QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
                            QShortcut)
@@ -294,6 +296,51 @@ def thumbnail(path):
         except (OSError, subprocess.TimeoutExpired):
             return None
     return dest if dest.exists() else None
+
+
+class ThumbnailLoader(QObject):
+    """Build thumbnails off the UI thread; rows show a placeholder."""
+    ready = Signal(str, str, float)
+
+    def __init__(self):
+        super().__init__()
+        self._queue = queue.Queue()
+        self._queued = set()
+        self._lock = threading.Lock()
+        for _ in range(2):
+            threading.Thread(target=self._work, daemon=True).start()
+
+    def request(self, path):
+        key = str(path)
+        with self._lock:
+            if key in self._queued:
+                return
+            self._queued.add(key)
+        # Capture the functions now, so a later monkeypatch or reload cannot
+        # change how an already queued job runs.
+        self._queue.put((path, thumbnail, duration))
+
+    def _work(self):
+        while True:
+            path, thumb_fn, dur_fn = self._queue.get()
+            try:
+                png = thumb_fn(path)
+                seconds = 0.0 if path.suffix.lower() == ".png" else dur_fn(path)
+            except Exception:
+                png, seconds = None, 0.0
+            with self._lock:
+                self._queued.discard(str(path))
+            self.ready.emit(str(path), str(png) if png else "", seconds)
+
+
+_thumbnail_loader = None
+
+
+def thumbnail_loader():
+    global _thumbnail_loader
+    if _thumbnail_loader is None:
+        _thumbnail_loader = ThumbnailLoader()
+    return _thumbnail_loader
 
 
 def rounded(pixmap, radius=12):
@@ -1027,7 +1074,9 @@ class Settings(QDialog):
         self.bitrate_value.setText(f"{value} Mbps")
         self.bitrate_hint.setText(bitrate_estimate_text(
             value, self.studio.replay_seconds))
-        self.bitrate_timer.start()
+        # A drag writes once on release; keyboard and wheel changes settle.
+        if not self.bitrate.isSliderDown():
+            self.bitrate_timer.start()
 
     def save_bitrate(self):
         self.bitrate_timer.stop()
@@ -1229,15 +1278,11 @@ class ClipRow(QWidget):
         self._lay = lay
 
         thumb = QLabel()
+        thumb.setObjectName("clipThumb")
         thumb.setFixedSize(THUMB_W, THUMB_H)
-        thumb.setStyleSheet("background: transparent;")
+        thumb.setStyleSheet("background: #14181f; border-radius: 12px;")
         thumb.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        png = None if self.pending else thumbnail(path)
-        if png:
-            pm = QPixmap(str(png)).scaled(THUMB_W, THUMB_H,
-                                          Qt.KeepAspectRatioByExpanding,
-                                          Qt.SmoothTransformation)
-            thumb.setPixmap(rounded(pm))
+        self._thumb = thumb
         lay.addWidget(thumb)
 
         text = QVBoxLayout()
@@ -1255,14 +1300,18 @@ class ClipRow(QWidget):
         size = size_text(st.st_size)
         label = ("Screenshot" if self.shot else
                  "Replay" if self.buffer else "Recording")
+        self._meta = meta
+        self._label = label
+        self._size = size
+        self._when = when
         if self.pending:
             meta.setText(f"{label}  ·  Saving…")
         elif self.shot:
             meta.setText(f"Screenshot  ·  {size}  ·  {when}")
         elif self.buffer:
-            meta.setText(f"Replay  ·  {clock(duration(path))}  ·  {size}  ·  {when}")
+            meta.setText(f"Replay  ·  {size}  ·  {when}")
         else:
-            meta.setText(f"Recording  ·  {clock(duration(path))}  ·  {size}  ·  {when}")
+            meta.setText(f"Recording  ·  {size}  ·  {when}")
         text.addStretch(1)
         text.addWidget(name)
         text.addWidget(meta)
@@ -1317,6 +1366,25 @@ class ClipRow(QWidget):
             remove.setToolTip("Available when the save finishes")
         lay.addWidget(remove)
         self._wash.lower()
+
+        if not self.pending:
+            loader = thumbnail_loader()
+            loader.ready.connect(self._thumb_loaded)
+            loader.request(path)
+
+    def _thumb_loaded(self, path, png, seconds):
+        if path != str(self.path):
+            return
+        if png:
+            pm = QPixmap(png).scaled(THUMB_W, THUMB_H,
+                                     Qt.KeepAspectRatioByExpanding,
+                                     Qt.SmoothTransformation)
+            if not pm.isNull():
+                self._thumb.setPixmap(rounded(pm))
+                self._thumb.setStyleSheet("background: transparent;")
+        if not self.shot and not self.pending and seconds > 0:
+            self._meta.setText(f"{self._label}  ·  {clock(seconds)}  ·  "
+                               f"{self._size}  ·  {self._when}")
 
     def resizeEvent(self, event):
         self._wash.setGeometry(self.rect())

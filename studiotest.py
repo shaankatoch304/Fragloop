@@ -82,6 +82,55 @@ def test_types_and_labels(root):
     app.processEvents()
 
 
+def test_thumbnail_loading_is_async(root):
+    folder = root / "async"
+    folder.mkdir()
+    path = folder / "async.mp4"
+    path.write_bytes(b"x")
+    preview = folder / "async_preview.png"
+    make_png(preview)
+    started = threading.Event()
+    release = threading.Event()
+    probed = []
+
+    def slow_thumbnail(p):
+        started.set()
+        release.wait(2)
+        return preview
+
+    def slow_duration(p):
+        probed.append(p)
+        time.sleep(0.2)
+        return 10.0
+
+    original = (studio.thumbnail, studio.duration, studio._thumbnail_loader)
+    studio.thumbnail = slow_thumbnail
+    studio.duration = slow_duration
+    studio._thumbnail_loader = studio.ThumbnailLoader()  # no earlier jobs
+    row = None
+    try:
+        before = time.monotonic()
+        row = row_for(path)
+        elapsed = time.monotonic() - before
+        check(elapsed < 0.5, f"ClipRow blocked {elapsed:.2f}s on a thumbnail")
+        check(not probed, "ClipRow probed the duration on the UI thread")
+        thumb = row.findChild(QLabel, "clipThumb")
+        check(thumb is not None and thumb.pixmap().isNull(),
+              "thumbnail appeared before the worker finished")
+        check(started.wait(1), "thumbnail worker never started")
+        release.set()
+        check(wait_for(lambda: not thumb.pixmap().isNull(), 2),
+              "thumbnail never arrived")
+    finally:
+        release.set()
+        (studio.thumbnail, studio.duration,
+         studio._thumbnail_loader) = original
+        if row is not None:
+            row.close()
+            row.deleteLater()
+            app.processEvents()
+
+
 def test_animations(root):
     row = row_for(root / "shot.png")
     row._animate_hover(1.0)
@@ -417,6 +466,35 @@ def test_pending_context_menu(root):
     app.processEvents()
 
 
+def test_quit_waits_for_save(root):
+    import recorder
+    folder = root / "quit"
+    folder.mkdir()
+    original = recorder.REPLAY_DIR, recorder.RECORD_DIR
+    recorder.REPLAY_DIR = recorder.RECORD_DIR = folder
+    part = folder / "clip.part.mp4"
+    part.write_bytes(b"x")
+    started = threading.Event()
+
+    def hold_save():
+        with recorder._save_lock:
+            started.set()
+            time.sleep(0.3)
+
+    thread = threading.Thread(target=hold_save)
+    thread.start()
+    check(started.wait(1), "save thread did not start")
+    try:
+        before = time.monotonic()
+        recorder._wait_for_save()
+        elapsed = time.monotonic() - before
+        check(elapsed >= 0.2, f"quit did not wait for the save ({elapsed:.2f}s)")
+        check(not part.exists(), "quit left a .part.mp4 behind")
+    finally:
+        thread.join(2)
+        recorder.REPLAY_DIR, recorder.RECORD_DIR = original
+
+
 def test_open_log(root):
     import recorder
     original_log = recorder.LOG
@@ -432,6 +510,19 @@ def test_open_log(root):
     finally:
         recorder.LOG = original_log
         recorder.os.startfile = original_start
+
+
+def test_folder_menu_action(root):
+    import recorder
+    opened = []
+    original = recorder.os.startfile
+    recorder.os.startfile = lambda path: opened.append(path)
+    try:
+        recorder._open_folder(None, None)
+    finally:
+        recorder.os.startfile = original
+    check(opened == [str(recorder.OUT_DIR)],
+          f"folder menu action opened {opened!r}")
 
 
 def test_prune_cleans_stale_temp_files(root):
@@ -466,6 +557,40 @@ def test_prune_cleans_stale_temp_files(root):
         recorder.shutil.disk_usage = original_disk
         recorder._keep_segments = original_keep
         recorder.KEEP_AUDIO_FILES = original_audio
+
+
+def test_buffer_failure_stops_audio(root):
+    import recorder
+    original = (recorder._log, recorder._notify, recorder._buffer_on,
+                recorder._buffer_thread, recorder._buf_audio_thread,
+                recorder._mic_thread, recorder._buffer_stop.is_set(),
+                recorder._buf_audio_stop.is_set(), recorder._mic_stop.is_set())
+    recorder._log = lambda text: None
+    recorder._notify = lambda text: None
+    recorder._buffer_thread = None
+    recorder._buf_audio_thread = None
+    recorder._mic_thread = None
+    recorder._buffer_on = True
+    recorder._buffer_stop.clear()
+    recorder._buf_audio_stop.clear()
+    recorder._mic_stop.clear()
+    try:
+        recorder._buffer_fail("broken", "broken")
+        check(recorder._buf_audio_stop.is_set(),
+              "fatal buffer exit left loopback audio running")
+        check(recorder._mic_stop.is_set(),
+              "fatal buffer exit left the mic running")
+        check(not recorder._buffer_on, "fatal buffer exit stayed marked on")
+    finally:
+        recorder._log, recorder._notify = original[0], original[1]
+        recorder._buffer_on = original[2]
+        recorder._buffer_thread = original[3]
+        recorder._buf_audio_thread = original[4]
+        recorder._mic_thread = original[5]
+        for event, was_set in ((recorder._buffer_stop, original[6]),
+                               (recorder._buf_audio_stop, original[7]),
+                               (recorder._mic_stop, original[8])):
+            event.set() if was_set else event.clear()
 
 
 def test_recording_room_check(root):
@@ -554,6 +679,26 @@ def test_bitrate_estimate(root):
     check("Manual recording" in text, f"missing manual estimate {text!r}")
     text = studio.bitrate_estimate_text(200, 60)
     check("~1.40 GB per minute" in text, f"200 Mbps estimate {text!r}")
+
+
+def test_bitrate_debounce(root):
+    import recorder
+    values = iter([120, 130, 130, 130, 130])
+    original = recorder._video_bitrate
+    was_stopped = recorder._buffer_stop.is_set()
+    recorder._video_bitrate = lambda: next(values, 130)
+    recorder._buffer_stop.clear()
+    try:
+        check(recorder._bitrate_settled(80, wait=0.05) == 130,
+              "bitrate debounce restarted on an intermediate value")
+        check(recorder._bitrate_settled(130, wait=0.05) is None,
+              "an unchanged bitrate restarted the buffer")
+    finally:
+        recorder._video_bitrate = original
+        if was_stopped:
+            recorder._buffer_stop.set()
+        else:
+            recorder._buffer_stop.clear()
 
 
 def test_preferences_escape(root):
@@ -645,6 +790,30 @@ def test_video_args(root):
           f"bufsize args {args!r}")
 
 
+def test_replay_duration_fallback(root):
+    import recorder
+    check(recorder._replay_duration(0.0, 5) == 10.0,
+          "a failed duration probe muted the replay audio")
+    check(recorder._replay_duration(9.5, 5) == 9.5,
+          "a good duration probe was overridden")
+
+
+def test_closed_segments(root):
+    import recorder
+    original = recorder.BUFFER_DIR
+    recorder.BUFFER_DIR = root / "segs"
+    recorder.BUFFER_DIR.mkdir()
+    try:
+        (recorder.BUFFER_DIR / "buf_1.mkv").write_bytes(b"x")
+        (recorder.BUFFER_DIR / "buf_2.mkv").write_bytes(b"")
+        (recorder.BUFFER_DIR / "buf_3.mkv").write_bytes(b"x")
+        got = [p.name for p in recorder._closed_segments()]
+        check(got == ["buf_1.mkv", "buf_3.mkv"],
+              f"empty restart segment kept for concat: {got!r}")
+    finally:
+        recorder.BUFFER_DIR = original
+
+
 def test_audio_args(root):
     import recorder
     check(recorder._audio_args(None, None) == ([], []),
@@ -683,23 +852,67 @@ def test_pcm_tail(root):
         recorder.BUFFER_DIR = original
 
 
+def test_audio_cut_ranges(root):
+    import recorder
+    data = bytes(range(20))
+    first = root / "aud_1.pcm"
+    second = root / "aud_2.pcm"
+    same = (first, 4, first, 8)
+    check(recorder._apply_cuts(data, first, [same]) == data[:4] + data[8:],
+          "same-file restart audio was not cut")
+    check(recorder._apply_cuts(data, second, [same]) == data,
+          "a cut removed another stream's audio")
+    span = (first, 16, second, 4)
+    check(recorder._apply_cuts(data, first, [span]) == data[:16],
+          "restart audio at the end of a chunk was not cut")
+    check(recorder._apply_cuts(data, second, [span]) == data[4:],
+          "restart audio at the start of a chunk was not cut")
+
+
+def test_pcm_tail_cuts(root):
+    import recorder
+    original = recorder.BUFFER_DIR
+    recorder.BUFFER_DIR = root
+    try:
+        rate, channels = 1000, 1
+        samples = b"\x01" * 4000 + b"\x02" * 2000
+        pcm = root / "aud_cut.pcm"
+        pcm.write_bytes(samples)
+        wav = recorder._pcm_tail("aud_cut.pcm", rate, channels, 2,
+                                 time.time() - 0.2, 0.0,
+                                 cuts=((pcm, 4000, pcm, 6000),))
+        with wave.open(str(wav), "rb") as w:
+            data = w.readframes(w.getnframes())
+        check(data == samples[:4000],
+              "a restart gap in the tail shifted the replay audio")
+    finally:
+        recorder.BUFFER_DIR = original
+
+
 def main():
-    tests = [test_types_and_labels, test_animations,
+    tests = [test_types_and_labels, test_thumbnail_loading_is_async,
+             test_animations,
              test_open_does_not_block, test_failed_open_reports_on_ui_thread,
              test_library_filter, test_library_scans_capture_folders,
              test_filename_is_plain_text,
              test_pending_rows, test_pending_finishes, test_library_sort,
              test_screenshot_parts_stay_hidden, test_image_caps,
-             test_pending_context_menu, test_open_log,
+             test_pending_context_menu, test_quit_waits_for_save,
+             test_open_log, test_folder_menu_action,
              test_prune_cleans_stale_temp_files,
+             test_buffer_failure_stops_audio,
              test_recording_room_check,
              test_recording_path_avoids_collisions,
              test_log_rotation, test_zero_size_text,
              test_folder_open_failure_is_reported,
-             test_bitrate_estimate, test_preferences_escape,
+             test_bitrate_estimate, test_bitrate_debounce,
+             test_preferences_escape,
              test_missing_clip_mtime,
              test_concat_quoting, test_explorer_select_command,
-             test_video_args, test_audio_args, test_pcm_tail]
+             test_video_args, test_replay_duration_fallback,
+             test_closed_segments,
+             test_audio_args, test_pcm_tail, test_audio_cut_ranges,
+             test_pcm_tail_cuts]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
