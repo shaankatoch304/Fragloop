@@ -755,6 +755,12 @@ def test_preferences_escape(root):
               "bitrate slider did not save")
         check("Manual recording" in dialog.bitrate_hint.text(),
               "bitrate estimate missing from Preferences")
+        dialog.bitrate.setSliderDown(True)
+        dialog.bitrate.setValue(130)
+        check(not dialog.bitrate_timer.isActive(),
+              "dragging the bitrate slider started the save timer")
+        dialog.bitrate.setSliderDown(False)
+        dialog.bitrate_timer.stop()
         QTest.keyClick(dialog, Qt.Key_Escape)
         app.processEvents()
         check(not dialog.isVisible(), "Escape did not close Preferences")
