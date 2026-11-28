@@ -277,11 +277,14 @@ AUDIO_SYNC_SECONDS = -0.025    # fallback when the endpoint is unknown
 # Microphones report later than loopback and vary by endpoint. This is a
 # starting point; the per-device table above also applies to mic names.
 MIC_SYNC_SECONDS = -0.05
-# The file mtime is when the muxer last wrote, which is before the encoder
-# has flushed its queue. Measured with a flash + 1 kHz tone: HEVC's queue
-# trails a 2 s segment by ~0.03 s but a final file close by ~0.37 s.
+# The file mtime is when the muxer last wrote, just before the encoder
+# flushes its queue. Measured with a flash + 1 kHz tone: a 2 s segment
+# trails its mtime by ~0.03 s.
 REPLAY_MTIME_LAG = 0.025
-MANUAL_MTIME_LAG = 0.365
+# A manual file starts ~0.2 s after ffmpeg is launched. Anchor its audio to
+# that launch time plus the clip duration, never to the file's close time:
+# closing a long file can take many seconds and would shift the track early.
+MANUAL_START_LAG = 0.20
 
 LOG.parent.mkdir(parents=True, exist_ok=True)
 for _capture_dir in (SHOT_DIR, REPLAY_DIR, RECORD_DIR):
@@ -295,9 +298,11 @@ _proc = None
 _recording = False
 _final = None
 _video = None
+_video_started = 0.0
 _wav = None
 _audio_ok = False
 _audio_from_buffer = False
+_manual_audio_keep = False     # keep buffer PCM until a manual clip is muxed
 _audio_ready = threading.Event()
 _audio_stop = threading.Event()
 _audio_thread = None
@@ -998,6 +1003,10 @@ def _prune_buffer():
                           ("tail_*.wav", 0),
                           ("save_*.mkv", 0),
                           ("list_*.txt", 0)):
+            # A manual clip can run past the ~1 h audio window; deleting a
+            # chunk it still needs makes the clip start with silence.
+            if _manual_audio_keep and pat in ("aud_*.pcm", "mic_*.pcm"):
+                continue
             files = sorted(BUFFER_DIR.glob(pat))
             if keep:
                 files = files[:-keep]
@@ -1425,7 +1434,7 @@ def _has_room(folder, need):
 def _start():
     global _proc, _recording, _final, _video, _wav, _audio_thread
     global _audio_ok, _audio_from_buffer, _mic_from_buffer, _mic_manual
-    global _mic_thread
+    global _mic_thread, _video_started, _manual_audio_keep
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     encoder = _encoder()
     fps = _capture_fps(encoder)
@@ -1445,6 +1454,9 @@ def _start():
                               and _buf_audio_thread.is_alive())
     _mic_from_buffer = bool(_buffer_on and _mic_thread
                             and _mic_thread.is_alive())
+    # A manual clip can outlive the 12-chunk (~1 h) audio window; keep every
+    # chunk it may need until its tail is built.
+    _manual_audio_keep = _audio_from_buffer or _mic_from_buffer
     mic_on = _mic_setting() is not None
     _mic_manual = bool(mic_on and not _mic_from_buffer)
     if _mic_manual:
@@ -1475,6 +1487,7 @@ def _start():
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL,
                              creationflags=subprocess.CREATE_NO_WINDOW)
+    _video_started = time.time()
     _log(f"recording started: {_final.name} at {fps} fps, {mbps} Mbps, "
          f"{encoder}")
     _recording = True
@@ -1502,8 +1515,16 @@ def _watch_recording(p):
             return
 
 
+def _manual_end_time(video, dur, started):
+    """Wall time of the clip's last frame, not the file's close time."""
+    if started:
+        return started + dur + MANUAL_START_LAG
+    return video.stat().st_mtime + MANUAL_START_LAG
+
+
 def _stop():
     global _proc, _recording, _wav, _audio_ok, _mic_manual, _mic_from_buffer
+    global _manual_audio_keep
     p, _proc, _recording = _proc, None, False
     _audio_stop.set()
     if _audio_thread:
@@ -1527,28 +1548,31 @@ def _stop():
         _icon.icon = _icon_image("gray")
         _icon.title = "Fragloop - Alt+G"
     if not (_video and _video.exists() and _video.stat().st_size):
+        _manual_audio_keep = False
         _notify("Nothing recorded - see recorder.log")
         return
     mic = None
     if _audio_from_buffer or _mic_from_buffer or _mic_manual:
         vdur = _probe_duration(_video)
-        # Anchor to when ffmpeg closed the file, not the hotkey press:
-        # ffmpeg needs ~0.3 s to start, and anchoring to the press made
-        # manual clips play 0.3 s late. The close also flushes the encoder
-        # queue, so add its measured lag back before cutting the audio tail.
-        end_mtime = _video.stat().st_mtime + MANUAL_MTIME_LAG
-        if _audio_from_buffer:
-            _wav = (_buffer_audio_tail(vdur, end_mtime, manual=True)
-                    if vdur > 1 else None)
-            _audio_ok = _wav is not None
-        if vdur > 1 and (_mic_from_buffer or _mic_manual):
-            mic = _mic_tail(vdur, end_mtime, manual=True)
-        if _mic_manual:
-            for pcm in BUFFER_DIR.glob("mic_*.pcm"):
-                try:
-                    pcm.unlink(missing_ok=True)
-                except OSError:
-                    pass
+        # Anchor to when the first frame was captured, not when ffmpeg
+        # closed the file: a long file's close can take seconds, and using
+        # it shifted the whole audio track early.
+        end_time = _manual_end_time(_video, vdur, _video_started)
+        try:
+            if _audio_from_buffer:
+                _wav = (_buffer_audio_tail(vdur, end_time, manual=True)
+                        if vdur > 1 else None)
+                _audio_ok = _wav is not None
+            if vdur > 1 and (_mic_from_buffer or _mic_manual):
+                mic = _mic_tail(vdur, end_time, manual=True)
+            if _mic_manual:
+                for pcm in BUFFER_DIR.glob("mic_*.pcm"):
+                    try:
+                        pcm.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        finally:
+            _manual_audio_keep = False
     # Mux beside the final name, then rename, so the clip appears the moment
     # it is complete instead of being hidden as a fresh file.
     part = _final.with_name(_final.stem + ".part.mp4")

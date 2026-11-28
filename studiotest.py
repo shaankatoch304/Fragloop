@@ -559,6 +559,54 @@ def test_prune_cleans_stale_temp_files(root):
         recorder.KEEP_AUDIO_FILES = original_audio
 
 
+def test_manual_audio_anchor(root):
+    import recorder
+    path = root / "manual.mkv"
+    path.write_bytes(b"x")
+    started = 1000.0
+    check(recorder._manual_end_time(path, 60.0, started)
+          == started + 60.0 + recorder.MANUAL_START_LAG,
+          "manual audio anchored to the file close instead of the start")
+    stamp = 2000.0
+    os.utime(path, (stamp, stamp))
+    check(abs(recorder._manual_end_time(path, 60.0, 0.0)
+              - (stamp + recorder.MANUAL_START_LAG)) < 0.01,
+          "manual audio fallback lost the mtime anchor")
+
+
+def test_manual_audio_keep(root):
+    import recorder
+    original_dir = recorder.BUFFER_DIR
+    original_keep = recorder._manual_audio_keep
+    original_segments = recorder._keep_segments
+    original_audio = recorder.KEEP_AUDIO_FILES
+    recorder.BUFFER_DIR = root / "manual-prune"
+    recorder.BUFFER_DIR.mkdir()
+    recorder._keep_segments = lambda: 2
+    recorder.KEEP_AUDIO_FILES = 2
+    try:
+        for i in range(4):
+            (recorder.BUFFER_DIR / f"aud_{i}.pcm").write_bytes(b"x")
+            (recorder.BUFFER_DIR / f"mic_{i}.pcm").write_bytes(b"x")
+        recorder._manual_audio_keep = True
+        recorder._prune_buffer()
+        check(len(list(recorder.BUFFER_DIR.glob("aud_*.pcm"))) == 4,
+              "audio chunks needed by a manual clip were pruned")
+        check(len(list(recorder.BUFFER_DIR.glob("mic_*.pcm"))) == 4,
+              "mic chunks needed by a manual clip were pruned")
+        recorder._manual_audio_keep = False
+        recorder._prune_buffer()
+        check(len(list(recorder.BUFFER_DIR.glob("aud_*.pcm"))) == 2,
+              "audio chunks were not pruned after the clip")
+        check(len(list(recorder.BUFFER_DIR.glob("mic_*.pcm"))) == 2,
+              "mic chunks were not pruned after the clip")
+    finally:
+        recorder.BUFFER_DIR = original_dir
+        recorder._manual_audio_keep = original_keep
+        recorder._keep_segments = original_segments
+        recorder.KEEP_AUDIO_FILES = original_audio
+
+
 def test_buffer_failure_stops_audio(root):
     import recorder
     original = (recorder._log, recorder._notify, recorder._buffer_on,
@@ -971,6 +1019,7 @@ def main():
              test_pending_context_menu, test_quit_waits_for_save,
              test_open_log, test_folder_menu_action,
              test_prune_cleans_stale_temp_files,
+             test_manual_audio_anchor, test_manual_audio_keep,
              test_buffer_failure_stops_audio,
              test_recording_room_check,
              test_recording_path_avoids_collisions,

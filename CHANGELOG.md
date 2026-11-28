@@ -15,6 +15,11 @@
   restart gap is cut from replay audio so sound stays in sync.
 - A replay saved right after the buffer restarted no longer fails on the empty
   segment that restart leaves behind.
+- Manual recordings longer than the buffer's ~1 h audio window no longer start
+  with silence: the audio chunks a clip needs are kept until it is saved.
+- A manual clip's audio stays in sync when ffmpeg takes seconds to close a long
+  file; the tail is anchored to the first frame plus the clip duration instead
+  of the file's close time.
 - Fragloop now runs on AMD and Intel GPUs: it picks the first working encoder
   from `hevc_nvenc`, `hevc_amf`, `hevc_qsv`, then software `libx265`, keeping
   10-bit HEVC and the configured bitrate on every path. Software HEVC is capped
