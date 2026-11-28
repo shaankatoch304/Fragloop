@@ -788,12 +788,77 @@ def test_explorer_select_command(root):
 
 def test_video_args(root):
     import recorder
-    args = recorder._video_args(120)
-    check(args[args.index("-b:v") + 1] == "120M", f"bitrate args {args!r}")
-    check(args[args.index("-maxrate") + 1] == "165M",
-          f"maxrate args {args!r}")
-    check(args[args.index("-bufsize") + 1] == "330M",
-          f"bufsize args {args!r}")
+    for name in recorder.ENCODERS:
+        args = recorder._video_args(120, name)
+        check(args[args.index("-c:v") + 1] == name,
+              f"{name} args {args!r}")
+        check(args[args.index("-b:v") + 1] == "120M",
+              f"{name} bitrate args {args!r}")
+        check(args[args.index("-maxrate") + 1] == "165M",
+              f"{name} maxrate args {args!r}")
+        check(args[args.index("-bufsize") + 1] == "330M",
+              f"{name} bufsize args {args!r}")
+    check("p010le" in recorder._video_args(120, "hevc_amf"),
+          "AMF fallback is not 10-bit")
+    check("p010le" in recorder._video_args(120, "hevc_qsv"),
+          "QSV fallback is not 10-bit")
+    check("yuv420p10le" in recorder._video_args(120, "libx265"),
+          "software fallback is not 10-bit")
+
+
+def test_encoder_fallback(root):
+    import recorder
+    original_works = recorder._encoder_works
+    original_cache = recorder._encoder_cache
+    original_log, original_notify = recorder._log, recorder._notify
+    recorder._log = lambda text: None
+    recorder._notify = lambda text: None
+    try:
+        recorder._encoder_cache = None
+        recorder._encoder_works = lambda name: name == "hevc_qsv"
+        check(recorder._encoder() == "hevc_qsv",
+              "fallback did not pick the first working encoder")
+        recorder._encoder_cache = None
+        recorder._encoder_works = lambda name: True
+        check(recorder._encoder() == "hevc_nvenc",
+              "fallback did not prefer NVENC")
+        recorder._encoder_cache = None
+        recorder._encoder_works = lambda name: name == "libx265"
+        check(recorder._encoder() == "libx265",
+              "fallback did not reach software HEVC")
+    finally:
+        recorder._encoder_works = original_works
+        recorder._encoder_cache = original_cache
+        recorder._log, recorder._notify = original_log, original_notify
+
+
+def test_capture_fps(root):
+    import recorder
+    original = recorder._display_hz
+    try:
+        recorder._display_hz = lambda: 240
+        check(recorder._capture_fps("hevc_nvenc") == 240,
+              "hardware encoder fps was capped")
+        check(recorder._capture_fps("libx265") == 60,
+              "software encoder was not capped to 60 fps")
+        recorder._display_hz = lambda: 0
+        check(recorder._capture_fps("hevc_nvenc") == recorder.RECORD_FPS,
+              "unknown refresh rate lost the hardware fallback")
+    finally:
+        recorder._display_hz = original
+
+
+def test_keyframe_args(root):
+    import recorder
+    nvenc = recorder._keyframe_args(240, 2, "hevc_nvenc")
+    check("-forced-idr" in nvenc, "NVENC lost forced IDR")
+    qsv = recorder._keyframe_args(240, 2, "hevc_qsv")
+    check("-forced_idr" in qsv, "QSV lost forced IDR")
+    software = recorder._keyframe_args(240, 2, "libx265")
+    check("-forced-idr" not in software and "-forced_idr" not in software,
+          "software encoder got an unsupported IDR flag")
+    check(software[software.index("-g") + 1] == "480",
+          f"keyframe interval {software!r}")
 
 
 def test_replay_duration_fallback(root):
@@ -915,7 +980,9 @@ def main():
              test_preferences_escape,
              test_missing_clip_mtime,
              test_concat_quoting, test_explorer_select_command,
-             test_video_args, test_replay_duration_fallback,
+             test_video_args, test_encoder_fallback, test_capture_fps,
+             test_keyframe_args,
+             test_replay_duration_fallback,
              test_closed_segments,
              test_audio_args, test_pcm_tail, test_audio_cut_ranges,
              test_pcm_tail_cuts]

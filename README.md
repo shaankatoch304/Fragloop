@@ -25,8 +25,9 @@ Choose **More info → Run anyway**.
 
 ## Features
 
-- **Direct GPU pipeline** — Desktop Duplication (`ddagrab`) feeds `hevc_nvenc`
-  without a CPU frame copy, so fast games stay smooth.
+- **Runs on any Windows GPU** — Desktop Duplication (`ddagrab`) feeds NVENC on
+  NVIDIA, AMF on AMD, or Quick Sync on Intel, all encoding 10-bit HEVC. On a
+  PC without a GPU encoder it falls back to software HEVC.
 - **Smooth CFR capture** — manual clips and the replay buffer follow the
   display's current refresh rate. CFR output avoids the judder VFR capture
   produces in players.
@@ -57,7 +58,9 @@ Choose **More info → Run anyway**.
 ## Requirements
 
 - Windows 10/11, 64-bit
-- NVIDIA GPU with NVENC (Turing or newer recommended)
+- A GPU encoder is recommended: NVIDIA NVENC (Turing or newer), AMD AMF, or
+  Intel Quick Sync. Without one, Fragloop uses software HEVC at up to 60 fps
+  instead of the display's refresh rate.
 - Release builds include ffmpeg. Source builds need ffmpeg 7 or newer
   (`ffmpeg.exe` and `ffprobe.exe`) next to `Fragloop.exe`
 - Free disk space: at the default 80 Mbps, allow about 0.6 GB per minute — the
@@ -65,7 +68,9 @@ Choose **More info → Run anyway**.
   for the temporary concat as well (~2x briefly). A higher bitrate scales both
   numbers up; the Preferences window shows the estimate for the current value.
 
-Tested on Windows 11, RTX 5070 Ti Laptop GPU, 2560x1600 @ 240 Hz.
+Tested on Windows 11, RTX 5070 Ti Laptop GPU, 2560x1600 @ 240 Hz. The Intel
+Quick Sync and software HEVC paths were live-tested on the same machine; AMD
+AMF needs a machine with an AMD GPU.
 
 ## Hotkeys
 
@@ -85,8 +90,10 @@ in the library. The replay length (1–15 minutes) and video bitrate
 ## How it works
 
 1. `ddagrab` captures the display on the GPU and duplicates frames to a
-   constant rate matching the display's current refresh rate.
-2. `hevc_nvenc` encodes 10-bit HEVC at the Preferences bitrate (80 Mbit/s
+   constant rate matching the display's current refresh rate (capped at 60 fps
+   when the software encoder is in use).
+2. The first working encoder (`hevc_nvenc`, `hevc_amf`, `hevc_qsv`, then
+   software `libx265`) encodes 10-bit HEVC at the Preferences bitrate (80 Mbit/s
    average and 110 Mbit/s peaks by default) into two-second Matroska segments
    tagged with forced IDR frames, so the replay buffer can be concatenated
    without re-encoding.
@@ -158,8 +165,9 @@ Close it or change `HOTKEY_VK` in `recorder.py`.
 The usual causes are low disk space, a missing/broken ffmpeg, or another process
 holding an NVENC session.
 
-**No video encoder.** Fragloop uses `hevc_nvenc` and has no software fallback.
-Update the NVIDIA driver if the encoder is unavailable.
+**No video encoder.** Fragloop tries `hevc_nvenc`, `hevc_amf`, `hevc_qsv`,
+then software `libx265`. Update the GPU driver if the log reports that every
+hardware encoder failed, and expect a lower frame rate on the software path.
 
 ## Project layout
 

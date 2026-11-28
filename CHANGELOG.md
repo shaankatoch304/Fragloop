@@ -15,6 +15,10 @@
   restart gap is cut from replay audio so sound stays in sync.
 - A replay saved right after the buffer restarted no longer fails on the empty
   segment that restart leaves behind.
+- Fragloop now runs on AMD and Intel GPUs: it picks the first working encoder
+  from `hevc_nvenc`, `hevc_amf`, `hevc_qsv`, then software `libx265`, keeping
+  10-bit HEVC and the configured bitrate on every path. Software HEVC is capped
+  at 60 fps to stay real-time.
 
 ## 0.4.3 - 2026-11-27
 

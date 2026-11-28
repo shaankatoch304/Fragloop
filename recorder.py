@@ -60,8 +60,12 @@ def _display_hz():
 RECORD_FPS = 120               # fallback when the display rate cannot be read
 VIDEO_BITRATE = 80             # Mbps fallback; Preferences can set 20-200
 BITRATE_MIN, BITRATE_MAX = 20, 200
-CODEC = "hevc_nvenc"           # 10-bit HEVC: ~2x smaller than H.264 at the
-                               # same quality, but needs the HEVC extension
+# Hardware HEVC first, software HEVC last. Every path encodes 10-bit HEVC at
+# the configured bitrate; the software path caps fps to stay real-time.
+ENCODERS = ("hevc_nvenc", "hevc_amf", "hevc_qsv", "libx265")
+ENCODER_PROBE_TIMEOUT = 15     # seconds; a stuck driver must not wedge startup
+_encoder_cache = None
+_encoder_lock = threading.Lock()
 HOTKEY_VK = 0x47               # G
 SHOT_VK = 0x46                 # F
 HOTKEY_MODS = 0x0001 | 0x4000  # Alt | MOD_NOREPEAT
@@ -106,16 +110,103 @@ def _video_bitrate():
         return VIDEO_BITRATE
 
 
-def _video_args(mbps):
-    """NVENC settings shared by the replay buffer and manual recordings."""
+def _encoder_args(mbps, encoder):
+    """10-bit HEVC settings; every encoder gets the same quality target."""
+    maxrate = f"{round(mbps * 1.375)}M"
+    bufsize = f"{round(mbps * 2.75)}M"
+    if encoder == "hevc_nvenc":
+        return [
+            "-c:v", "hevc_nvenc", "-preset", "p1", "-tune", "hq",
+            "-profile:v", "main10", "-highbitdepth", "1",
+            "-rc", "vbr", "-b:v", f"{mbps}M",
+            "-maxrate", maxrate, "-bufsize", bufsize, "-bf", "0",
+        ]
+    if encoder == "hevc_amf":
+        return [
+            "-c:v", "hevc_amf", "-usage", "transcoding",
+            "-quality", "quality", "-rc", "vbr_peak",
+            "-profile:v", "main10", "-bitdepth", "10",
+            "-b:v", f"{mbps}M", "-maxrate", maxrate, "-bufsize", bufsize,
+            "-pix_fmt", "p010le",
+        ]
+    if encoder == "hevc_qsv":
+        return [
+            "-c:v", "hevc_qsv", "-preset", "medium",
+            "-profile:v", "main10",
+            "-b:v", f"{mbps}M", "-maxrate", maxrate, "-bufsize", bufsize,
+            "-pix_fmt", "p010le",
+        ]
     return [
-        "-c:v", CODEC, "-preset", "p1", "-tune", "hq",
-        "-profile:v", "main10", "-highbitdepth", "1",
-        "-rc", "vbr", "-b:v", f"{mbps}M",
-        "-maxrate", f"{round(mbps * 1.375)}M",
-        "-bufsize", f"{round(mbps * 2.75)}M",
-        "-bf", "0",
+        "-c:v", "libx265", "-preset", "ultrafast", "-tune", "zerolatency",
+        "-pix_fmt", "yuv420p10le",
+        "-b:v", f"{mbps}M", "-maxrate", maxrate, "-bufsize", bufsize,
+        "-x265-params", "open-gop=0:log-level=error",
     ]
+
+
+def _video_args(mbps, encoder=None):
+    """Video args shared by the replay buffer and manual recordings."""
+    return _encoder_args(mbps, encoder or _encoder())
+
+
+def _encoder_works(encoder):
+    """One-frame probe, so a missing or broken encoder is skipped early."""
+    cmd = [
+        str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "lavfi", "-i", "color=black:s=256x144:r=30",
+        "-frames:v", "1", "-pix_fmt", "p010le",
+        *_encoder_args(20, encoder),
+        "-f", "null", "-",
+    ]
+    try:
+        r = subprocess.run(cmd, capture_output=True,
+                           timeout=ENCODER_PROBE_TIMEOUT,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
+def _pick_encoder():
+    for name in ENCODERS:
+        if _encoder_works(name):
+            return name
+    return ENCODERS[-1]  # the real encode will report why nothing worked
+
+
+def _encoder():
+    global _encoder_cache
+    if _encoder_cache is None:
+        with _encoder_lock:
+            if _encoder_cache is None:
+                name = _pick_encoder()
+                _encoder_cache = name
+                _log(f"video encoder: {name}")
+                if name == "libx265":
+                    _notify("No GPU encoder found - using software HEVC")
+    return _encoder_cache
+
+
+def _capture_fps(encoder):
+    hz = _display_hz() or RECORD_FPS
+    # Software HEVC cannot sustain 240 fps; keep it real-time.
+    return min(hz, 60) if encoder == "libx265" else hz
+
+
+def _capture_filter(encoder):
+    # NVENC takes ddagrab's D3D11 frames directly; the others need system
+    # memory first.
+    return [] if encoder == "hevc_nvenc" else ["-vf", "hwdownload,format=bgra"]
+
+
+def _keyframe_args(fps, seconds, encoder):
+    args = ["-g", str(fps * seconds),
+            "-force_key_frames", f"expr:gte(t,n_forced*{seconds})"]
+    if encoder == "hevc_nvenc":
+        args += ["-forced-idr", "1"]
+    elif encoder == "hevc_qsv":
+        args += ["-forced_idr", "1"]
+    return args
 
 
 def _mic_setting():
@@ -971,7 +1062,8 @@ def _buffer_supervisor():
     fails = 0
     pending_cut = None
     while not _buffer_stop.is_set():
-        fps = _display_hz() or RECORD_FPS
+        encoder = _encoder()
+        fps = _capture_fps(encoder)
         mbps = _video_bitrate()
         prefix = f"buf_{int(time.time() * 1000)}_"
         cmd = [
@@ -979,18 +1071,15 @@ def _buffer_supervisor():
             "-nostdin",
             "-f", "lavfi", "-i",
             # ddagrab duplicates frames on the GPU itself: frames keep
-            # flowing on a static screen, and we skip the hwdownload →
-            # software fps → NVENC round-trip (2 GB/s through RAM) that
-            # made the encoder fall seconds behind during real gameplay.
+            # flowing on a static screen. NVENC consumes those D3D11 frames
+            # directly; the other encoders download them first.
             f"ddagrab=output_idx=0:framerate={fps}:dup_frames=true",
-            *_video_args(mbps),
+            *_capture_filter(encoder),
+            *_video_args(mbps, encoder),
             # Keyframe every 2 s of media time, not every 60 frames: at
             # 150-240 fps a frame-count GOP is 0.25-0.4 s and spends a big
-            # slice of the bitrate on keyframes. nvenc silently ignores
-            # -force_key_frames unless -forced-idr is set too.
-            "-g", str(fps * SEGMENT_SECONDS),
-            "-forced-idr", "1",
-            "-force_key_frames", f"expr:gte(t,n_forced*{SEGMENT_SECONDS})",
+            # slice of the bitrate on keyframes.
+            *_keyframe_args(fps, SEGMENT_SECONDS, encoder),
             "-fps_mode", "cfr",
             "-f", "segment", "-segment_time", str(SEGMENT_SECONDS),
             "-segment_format", "matroska",
@@ -1033,7 +1122,7 @@ def _buffer_supervisor():
             _record_audio_cut(pending_cut, _audio_marks())
             pending_cut = None
         started = time.time()
-        _log(f"buffer ffmpeg started at {fps} fps, {mbps} Mbps")
+        _log(f"buffer ffmpeg started at {fps} fps, {mbps} Mbps, {encoder}")
         changed = False
         while _buffer_proc.poll() is None and not _buffer_stop.is_set():
             time.sleep(1)
@@ -1338,7 +1427,8 @@ def _start():
     global _audio_ok, _audio_from_buffer, _mic_from_buffer, _mic_manual
     global _mic_thread
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    fps = _display_hz() or RECORD_FPS
+    encoder = _encoder()
+    fps = _capture_fps(encoder)
     mbps = _video_bitrate()
     BUFFER_DIR.mkdir(parents=True, exist_ok=True)
     if not _has_room(RECORD_DIR, RECORD_MIN_FREE):
@@ -1373,12 +1463,11 @@ def _start():
     cmd = [
         str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
         "-f", "lavfi", "-i",
-        # Same on-GPU pipeline as the replay buffer; see _buffer_supervisor.
+        # Same pipeline as the replay buffer; see _buffer_supervisor.
         f"ddagrab=output_idx=0:framerate={fps}:dup_frames=true",
-        *_video_args(mbps),
-        "-g", str(fps * 2),
-        "-forced-idr", "1",
-        "-force_key_frames", "expr:gte(t,n_forced*2)",
+        *_capture_filter(encoder),
+        *_video_args(mbps, encoder),
+        *_keyframe_args(fps, 2, encoder),
         "-fps_mode", "cfr",
         "-f", "matroska", str(_video),
     ]
@@ -1386,7 +1475,8 @@ def _start():
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL,
                              creationflags=subprocess.CREATE_NO_WINDOW)
-    _log(f"recording started: {_final.name} at {fps} fps, {mbps} Mbps")
+    _log(f"recording started: {_final.name} at {fps} fps, {mbps} Mbps, "
+         f"{encoder}")
     _recording = True
     threading.Thread(target=_watch_recording, args=(_proc,), daemon=True).start()
     if _icon:
