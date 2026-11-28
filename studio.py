@@ -24,7 +24,7 @@ from PySide6.QtGui import (QColor, QCursor, QIcon, QImage, QImageReader,
                            QShortcut)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
                                QFrame, QGraphicsOpacityEffect, QHBoxLayout,
-                               QLabel, QListWidget, QListWidgetItem,
+                               QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMainWindow, QMenu, QMessageBox, QPushButton,
                                QScrollArea, QSlider, QStackedWidget,
                                QVBoxLayout, QWidget)
@@ -222,6 +222,13 @@ QMenu {
 }
 QMenu::item { padding: 6px 18px 6px 12px; border-radius: 6px; }
 QMenu::item:selected { background: #1a1f29; color: #ffffff; }
+QDialog#trimDialog { background: #0b0d11; }
+QLineEdit {
+    color: #e6e9f0; background: #14181f; border: 1px solid #222835;
+    border-radius: 10px; padding: 5px 10px;
+    font-family: "Consolas"; font-size: 12px;
+}
+QLineEdit:focus { border-color: #6f7789; }
 """
 
 
@@ -253,6 +260,74 @@ def duration(path):
         value = 0.0
     _durations[key] = value
     return value
+
+
+def parse_time(text):
+    """Seconds, m:ss or h:mm:ss; None when the text is not a time."""
+    parts = text.strip().replace(",", ".").split(":")
+    if not 1 <= len(parts) <= 3:
+        return None
+    try:
+        values = [float(part) for part in parts]
+    except ValueError:
+        return None
+    if any(value < 0 for value in values) or any(
+            value >= 60 for value in values[1:]):
+        return None
+    seconds = 0.0
+    for value in values:
+        seconds = seconds * 60 + value
+    return seconds
+
+
+def trim_path(path):
+    """A free `_trim.mp4` name beside the source; a part file also counts."""
+    out = path.with_name(path.stem + "_trim.mp4")
+    n = 2
+    while out.exists() or out.with_name(out.stem + ".part.mp4").exists():
+        out = path.with_name(f"{path.stem}_trim_{n}.mp4")
+        n += 1
+    return out
+
+
+def trim_args(src, start, end, out, codec="hevc"):
+    """Stream-copy `src[start:end]`; copying keeps the original quality."""
+    args = [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
+            "-ss", f"{start:.3f}", "-i", str(src)]
+    if end is not None:
+        args += ["-t", f"{end - start:.3f}"]
+    args += ["-map", "0:v:0", "-map", "0:a?", "-c", "copy"]
+    if codec == "hevc":
+        args += ["-tag:v", "hvc1"]  # the tag QuickTime needs
+    args += ["-fps_mode", "passthrough", str(out)]
+    return args
+
+
+def trim_clip(src, start, end, out):
+    """Save the range as `out` without re-encoding; None when it failed."""
+    part = out.with_name(out.stem + ".part.mp4")
+    try:
+        codec = _run([str(FFPROBE), "-v", "error", "-select_streams", "v:0",
+                      "-show_entries", "stream=codec_name", "-of", "csv=p=0",
+                      str(src)]).stdout.strip()
+    except Exception:
+        codec = ""
+    try:
+        r = subprocess.run(trim_args(src, start, end, part, codec),
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+    except OSError:
+        return None
+    if r.returncode == 0 and part.exists() and part.stat().st_size > 0:
+        try:
+            os.replace(part, out)
+            return out
+        except OSError:
+            pass
+    try:
+        part.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return None
 
 
 def load_image(path):
@@ -1229,14 +1304,96 @@ def explorer_select_command(path):
     return f'explorer /select,"{path}"'
 
 
+class TrimDialog(QDialog):
+    """Ask for a range; the range is copied, never re-encoded."""
+
+    def __init__(self, path, parent=None):
+        super().__init__(parent)
+        self.setObjectName("trimDialog")
+        self.setWindowTitle("Trim clip")
+        self.setWindowIcon(app_icon())
+        self.setWindowModality(Qt.WindowModal)
+        self.setFixedWidth(450)
+        self.start_seconds = 0.0
+        self.end_seconds = None
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 20, 22, 18)
+        lay.setSpacing(12)
+        title = QLabel("Trim clip")
+        title.setObjectName("pageTitle")
+        lay.addWidget(title)
+        name = QLabel(path.name)
+        name.setObjectName("clipMeta")
+        name.setTextFormat(Qt.PlainText)
+        lay.addWidget(name)
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        start = QLabel("Start")
+        start.setObjectName("rowLabel")
+        self.start = QLineEdit("0:00")
+        self.start.setPlaceholderText("0:00")
+        self.start.setFixedWidth(120)
+        end = QLabel("End")
+        end.setObjectName("rowLabel")
+        self.end = QLineEdit()
+        self.end.setPlaceholderText("end of clip")
+        self.end.setFixedWidth(120)
+        row.addWidget(start)
+        row.addWidget(self.start)
+        row.addSpacing(10)
+        row.addWidget(end)
+        row.addWidget(self.end)
+        row.addStretch(1)
+        lay.addLayout(row)
+
+        hint = QLabel("Seconds or h:mm:ss. Cuts land on the nearest keyframe "
+                      "(up to 2 s); video and audio are copied unchanged.")
+        hint.setObjectName("rowValue")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.setObjectName("setOpen")
+        cancel.clicked.connect(self.reject)
+        trim = QPushButton("Trim")
+        trim.setObjectName("setOpen")
+        trim.setDefault(True)
+        trim.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(trim)
+        lay.addLayout(buttons)
+
+    def accept(self):
+        raw_end = self.end.text().strip()
+        start = parse_time(self.start.text())
+        end = parse_time(raw_end) if raw_end else None
+        if start is None or (raw_end and end is None):
+            self._warn("Use seconds (12.5) or h:mm:ss (0:12.5).")
+            return
+        if end is not None and end <= start:
+            self._warn("End must be after start.")
+            return
+        self.start_seconds, self.end_seconds = start, end
+        super().accept()
+
+    def _warn(self, message):
+        QMessageBox(QMessageBox.Warning, "Check the time", message,
+                    QMessageBox.Ok, self).exec()
+
+
 class ClipRow(QWidget):
     open_failed = Signal(str)
 
-    def __init__(self, path, on_delete, confirm=None):
+    def __init__(self, path, on_delete, confirm=None, trim_done=None):
         super().__init__()
         self.path = path
         self._on_delete = on_delete
         self._confirm = confirm
+        self._trim_done = trim_done
         self.open_failed.connect(self._open_failed)
         self.pending = ".part." in path.name
         self.shot = path.suffix.lower() == ".png"
@@ -1452,6 +1609,10 @@ class ClipRow(QWidget):
         play = menu.addAction("Play")
         play.setEnabled(not self.pending)
         play.triggered.connect(self._open)
+        trim = menu.addAction("Trim…")
+        trim.setEnabled(not self.pending and not self.shot)
+        # Let the menu close before the dialog opens.
+        trim.triggered.connect(lambda: QTimer.singleShot(0, self._trim))
         reveal = menu.addAction("Open file location")
         reveal.setEnabled(not self.pending)
         reveal.triggered.connect(self._reveal)
@@ -1470,6 +1631,27 @@ class ClipRow(QWidget):
             subprocess.Popen(explorer_select_command(self.path))
         except Exception as e:
             self.open_failed.emit(str(e))
+
+    def _trim(self):
+        if self.pending or self.shot or self._trim_done is None:
+            return
+        dialog = TrimDialog(self.path, self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        out = trim_path(self.path)
+        threading.Thread(
+            target=self._run_trim,
+            args=(dialog.start_seconds, dialog.end_seconds, out),
+            daemon=True).start()
+
+    def _run_trim(self, start, end, out):
+        saved = trim_clip(self.path, start, end, out)
+        try:
+            # Studio owns this signal, so a refresh that replaces this row
+            # cannot drop the result.
+            self._trim_done.emit(str(self.path), str(saved) if saved else "")
+        except RuntimeError:
+            pass  # the window is closing
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -1506,6 +1688,8 @@ class ClipRow(QWidget):
 
 
 class Studio(QMainWindow):
+    trim_done = Signal(str, str)
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Fragloop Studio")
@@ -1513,6 +1697,7 @@ class Studio(QMainWindow):
         self.setWindowFlag(Qt.FramelessWindowHint, True)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setMinimumSize(760, 520)
+        self.trim_done.connect(self.trim_result)
         self.settings = QSettings("Fragloop", "Studio")
         try:
             self.replay_seconds = min(900, max(60, int(
@@ -1662,6 +1847,29 @@ class Studio(QMainWindow):
         except (AttributeError, OSError):
             pass
 
+    def trim_result(self, source, saved):
+        if not saved:
+            box = QMessageBox(QMessageBox.Warning, "Could not trim",
+                              f"Could not trim {Path(source).name}.\n\n"
+                              "Is the clip open in a player?",
+                              QMessageBox.Ok, self)
+            box.setTextFormat(Qt.PlainText)
+            box.exec()
+            return
+        out = Path(saved)
+        box = QMessageBox(QMessageBox.Information, "Clip trimmed",
+                          f"Saved {out.name}", QMessageBox.Ok, self)
+        box.setTextFormat(Qt.PlainText)
+        box.setInformativeText("Video and audio were copied unchanged.")
+        show = box.addButton("Show in folder", QMessageBox.ActionRole)
+        box.exec()
+        if box.clickedButton() is show:
+            try:
+                subprocess.Popen(explorer_select_command(out))
+            except OSError:
+                pass
+        self.refresh()
+
     def confirm_delete(self, path):
         if not self.settings.value("confirm_delete", True, bool):
             return True
@@ -1744,7 +1952,8 @@ class Studio(QMainWindow):
                 item.widget().deleteLater()
         for path in files:
             try:
-                row = ClipRow(path, self.refresh, self.confirm_delete)
+                row = ClipRow(path, self.refresh, self.confirm_delete,
+                              self.trim_done)
             except OSError:
                 continue  # deleted between the scan and the row build
             self.list.insertWidget(self.list.count() - 1, row)

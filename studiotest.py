@@ -442,7 +442,7 @@ def test_pending_context_menu(root):
     row = row_for(part)
     actions = row.context_menu().actions()
     labels = [a.text() for a in actions if not a.isSeparator()]
-    check(labels == ["Play", "Open file location", "Delete"],
+    check(labels == ["Play", "Trim…", "Open file location", "Delete"],
           f"context menu actions {labels!r}")
     check(not any(a.isEnabled() for a in actions if not a.isSeparator()),
           "saving clip offered actions")
@@ -897,6 +897,55 @@ def test_explorer_select_command(root):
           f"explorer select command {command!r}")
 
 
+def test_trim(root):
+    check(studio.parse_time("12.5") == 12.5, "plain seconds rejected")
+    check(studio.parse_time("1:02") == 62.0, "m:ss rejected")
+    check(studio.parse_time("1:02:03.5") == 3723.5, "h:mm:ss rejected")
+    for bad in ("", "abc", "1:99", "-1", "1:2:3:4"):
+        check(studio.parse_time(bad) is None, f"bad time accepted: {bad!r}")
+
+    args = studio.trim_args(Path("in.mkv"), 10.0, 20.5, Path("out.mp4"))
+    check(args[args.index("-ss") + 1] == "10.000", f"start args {args!r}")
+    check(args[args.index("-t") + 1] == "10.500", f"length args {args!r}")
+    check("-c" in args and args[args.index("-c") + 1] == "copy",
+          "trim re-encoded the clip")
+    check("hvc1" in args, "HEVC trim lost the QuickTime tag")
+    check("-t" not in studio.trim_args(
+              Path("in.mp4"), 5.0, None, Path("out.mp4")),
+          "open-ended trim got a length")
+
+    h264 = studio.trim_args(Path("in.mp4"), 0, 5, Path("out.mp4"), "h264")
+    check("hvc1" not in h264, "h264 clip tagged as HEVC")
+
+    clip = root / "clip.mkv"
+    clip.write_bytes(b"x")
+    first = studio.trim_path(clip)
+    check(first.name == "clip_trim.mp4", f"trim name {first.name!r}")
+    first.write_bytes(b"x")
+    check(studio.trim_path(clip).name == "clip_trim_2.mp4",
+          "a second trim would overwrite the first")
+
+    original_warn = studio.TrimDialog._warn
+    studio.TrimDialog._warn = lambda self, message: None
+    try:
+        dialog = studio.TrimDialog(clip)
+        dialog.start.setText("1:00")
+        dialog.end.setText("0:30")
+        dialog.accept()
+        check(dialog.result() != studio.QDialog.Accepted,
+              "a backwards range was accepted")
+        dialog.start.setText("0:10")
+        dialog.end.setText("")
+        dialog.accept()
+        check(dialog.result() == studio.QDialog.Accepted,
+              "an open-ended range was rejected")
+        check(dialog.start_seconds == 10.0 and dialog.end_seconds is None,
+              "open-ended range kept the wrong values")
+        dialog.close()
+    finally:
+        studio.TrimDialog._warn = original_warn
+
+
 def test_video_args(root):
     import recorder
     for name in recorder.ENCODERS:
@@ -1085,6 +1134,7 @@ def main():
              test_preferences_escape,
              test_missing_clip_mtime,
              test_concat_quoting, test_explorer_select_command,
+             test_trim,
              test_video_args, test_encoder_fallback, test_capture_fps,
              test_keyframe_args,
              test_closed_segments,
