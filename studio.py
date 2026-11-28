@@ -223,7 +223,6 @@ QMenu {
 QMenu::item { padding: 6px 18px 6px 12px; border-radius: 6px; }
 QMenu::item:selected { background: #1a1f29; color: #ffffff; }
 QDialog#trimDialog { background: #0b0d11; }
-QLabel#trimPreview { background: #000000; border-radius: 12px; }
 QLabel#trimClock {
     color: #e6e9f0; font-family: "Consolas"; font-size: 12px;
     font-weight: 600;
@@ -276,6 +275,18 @@ def duration(path):
         value = 0.0
     _durations[key] = value
     return value
+
+
+def video_size(path):
+    """Width and height of the first video stream; (0, 0) on failure."""
+    try:
+        out = _run([str(FFPROBE), "-v", "error", "-select_streams", "v:0",
+                    "-show_entries", "stream=width,height", "-of", "csv=p=0",
+                    str(path)]).stdout.strip()
+        width, height = (int(part) for part in out.split(",")[:2])
+        return (width, height) if width > 0 and height > 0 else (0, 0)
+    except Exception:
+        return (0, 0)
 
 
 def parse_time(text):
@@ -1418,12 +1429,150 @@ class _PreviewLoader(QObject):
                 return  # the dialog closed
 
 
+class PreviewCanvas(QWidget):
+    """The frame with the purple selection frame used by the editor."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.image = None
+        self.setMinimumHeight(180)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def set_image(self, image):
+        self.image = image
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#000000"))
+        if self.image is None or self.image.isNull():
+            return
+        scaled = self.image.scaled(self.size(), Qt.KeepAspectRatio,
+                                   Qt.SmoothTransformation)
+        target = QRectF((self.width() - scaled.width()) / 2,
+                        (self.height() - scaled.height()) / 2,
+                        scaled.width(), scaled.height())
+        p.drawImage(target, scaled)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor("#a06cff"), 1))
+        p.drawRect(target.adjusted(0.5, 0.5, -0.5, -0.5))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#ffffff"))
+        for x, y in ((target.left(), target.top()),
+                     (target.right(), target.top()),
+                     (target.left(), target.bottom()),
+                     (target.right(), target.bottom())):
+            p.drawRect(QRectF(x - 3, y - 3, 6, 6))
+
+
+class _Player(QObject):
+    """One ffmpeg pipe for smooth preview playback; no per-frame seeks."""
+
+    frame_ready = Signal(float, QImage)
+    finished = Signal()
+    FPS = 20
+    WIDTH = 640
+
+    def __init__(self, path, size, parent=None):
+        super().__init__(parent)
+        self.path = path
+        self.source_width, self.source_height = size
+        self._proc = None
+        self._gen = 0
+        self._lock = threading.Lock()
+        self._out_size = (self.WIDTH, 360)
+
+    def start(self, seconds):
+        self.stop()
+        if self.source_width <= 0 or self.source_height <= 0:
+            return
+        height = max(2, round(self.WIDTH * self.source_height
+                              / self.source_width))
+        height -= height % 2
+        self._out_size = (self.WIDTH, height)
+        with self._lock:
+            self._gen += 1
+            gen = self._gen
+        threading.Thread(target=self._run, args=(seconds, gen),
+                         daemon=True).start()
+
+    def stop(self):
+        with self._lock:
+            self._gen += 1
+            proc, self._proc = self._proc, None
+        if proc is not None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+    def _run(self, seconds, gen):
+        width, height = self._out_size
+        frame_bytes = width * height * 3
+        try:
+            proc = subprocess.Popen(
+                [str(FFMPEG), "-hide_banner", "-loglevel", "error",
+                 "-ss", f"{max(0.0, seconds):.3f}", "-i", str(self.path),
+                 "-an", "-sn",
+                 "-vf", f"fps={self.FPS},scale={width}:{height},format=rgb24",
+                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW)
+        except OSError:
+            self._finished(gen)
+            return
+        with self._lock:
+            if gen != self._gen:
+                proc.kill()
+                return
+            self._proc = proc
+        index = 0
+        started = None
+        try:
+            while True:
+                data = proc.stdout.read(frame_bytes)
+                if not data or len(data) < frame_bytes:
+                    break
+                with self._lock:
+                    if gen != self._gen:
+                        return
+                image = QImage(data, width, height, width * 3,
+                               QImage.Format_RGB888).copy()
+                try:
+                    self.frame_ready.emit(seconds + index / self.FPS, image)
+                except RuntimeError:
+                    return  # the dialog closed
+                index += 1
+                if started is None:
+                    started = time.monotonic()
+                delay = started + index / self.FPS - time.monotonic()
+                if delay > 0:
+                    time.sleep(delay)
+        finally:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            self._finished(gen)
+
+    def _finished(self, gen):
+        with self._lock:
+            if gen != self._gen:
+                return
+        try:
+            self.finished.emit()
+        except RuntimeError:
+            pass
+
+
 class TrimTimeline(QWidget):
     """Filmstrip with draggable in/out handles and a scrubbable playhead."""
 
     changed = Signal(float, float)
     seeked = Signal(float)
-    TOP = 30
+    RULER_TOP = 28
+    RULER_H = 22
+    STRIP_TOP = 60
 
     def __init__(self, total, parent=None):
         super().__init__(parent)
@@ -1433,7 +1582,7 @@ class TrimTimeline(QWidget):
         self.playhead = 0.0
         self.frames = []
         self._drag = None
-        self.setMinimumHeight(132)
+        self.setMinimumHeight(152)
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Drag the white handles to set the trim; click to scrub")
@@ -1482,34 +1631,44 @@ class TrimTimeline(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
-        top = self.TOP
-        strip = QRectF(0, top, w, h - top)
-        clip = QPainterPath()
-        clip.addRoundedRect(strip, 10, 10)
-
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#14181f"))
-        p.drawPath(clip)
-
         font = p.font()
         font.setFamily("Segoe UI")
         font.setPointSizeF(8.5)
         p.setFont(font)
+
+        ruler = QRectF(0, self.RULER_TOP, w, self.RULER_H)
+        p.setPen(QPen(QColor("#7d5bd6"), 1))
+        p.setBrush(QColor("#2f2149"))
+        p.drawRoundedRect(ruler.adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
+
+        ruler_path = QPainterPath()
+        ruler_path.addRoundedRect(ruler, 8, 8)
+        p.save()
+        p.setClipPath(ruler_path)
         for t in self._ticks():
             x = self.x_at(t)
-            p.setPen(QColor("#2b3342"))
-            p.drawLine(QPointF(x, top - 7), QPointF(x, top - 3))
-            p.setPen(QColor("#79829a"))
-            if x + 48 < w:
-                p.drawText(QRectF(x + 4, 2, 70, 18),
+            p.setPen(QColor("#5c4a86"))
+            p.drawLine(QPointF(x, ruler.bottom() - 6),
+                       QPointF(x, ruler.bottom() - 1))
+            if x + 52 < w:
+                p.setPen(QColor("#cfc4ea"))
+                p.drawText(QRectF(x + 5, ruler.top(), 70, ruler.height()),
                            Qt.AlignLeft | Qt.AlignVCenter, format_time(t, False))
+        p.restore()
+
+        strip = QRectF(0, self.STRIP_TOP, w, max(1.0, h - self.STRIP_TOP - 2))
+        clip = QPainterPath()
+        clip.addRoundedRect(strip, 8, 8)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#14181f"))
+        p.drawPath(clip)
 
         if self.frames:
             p.save()
             p.setClipPath(clip)
             slot = w / len(self.frames)
             for i, image in enumerate(self.frames):
-                target = QRectF(i * slot, top, slot, h - top)
+                target = QRectF(i * slot, strip.top(), slot, strip.height())
                 scaled = image.scaled(
                     max(1, round(target.width())), max(1, round(target.height())),
                     Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
@@ -1519,7 +1678,8 @@ class TrimTimeline(QWidget):
                 p.drawImage(target, scaled, source)
                 if i:
                     p.setPen(QPen(QColor(0, 0, 0, 120), 1))
-                    p.drawLine(QPointF(i * slot, top), QPointF(i * slot, h))
+                    p.drawLine(QPointF(i * slot, strip.top()),
+                               QPointF(i * slot, strip.bottom()))
             p.restore()
         else:
             p.setPen(QColor("#4f586b"))
@@ -1529,30 +1689,39 @@ class TrimTimeline(QWidget):
         x_end = self.x_at(self.end)
         p.save()
         p.setClipPath(clip)
-        p.fillRect(QRectF(0, top, x_start, h - top), QColor(0, 0, 0, 150))
-        p.fillRect(QRectF(x_end, top, w - x_end, h - top), QColor(0, 0, 0, 150))
+        p.fillRect(QRectF(0, strip.top(), x_start, strip.height()),
+                   QColor(0, 0, 0, 120))
+        p.fillRect(QRectF(x_end, strip.top(), w - x_end, strip.height()),
+                   QColor(0, 0, 0, 120))
         p.restore()
 
         p.setBrush(Qt.NoBrush)
         p.setPen(QPen(QColor("#a06cff"), 2))
-        p.drawRoundedRect(
-            QRectF(x_start, top + 1, x_end - x_start, h - top - 2), 9, 9)
+        p.drawRoundedRect(strip.adjusted(1, 1, -1, -1), 8, 8)
 
-        p.setPen(Qt.NoPen)
         for x in (x_start, x_end):
-            handle = QRectF(min(max(x - 6, 0), max(0, w - 12)),
-                            top + 9, 12, h - top - 18)
+            grip = QRectF(min(max(x - 7, 0), max(0, w - 14)),
+                          strip.top() + 2, 14, strip.height() - 4)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#8b5cf6"))
+            p.drawRoundedRect(grip, 4, 4)
             p.setBrush(QColor("#ffffff"))
-            p.drawRoundedRect(handle, 6, 6)
-            p.setBrush(QColor("#a06cff"))
-            p.drawRoundedRect(handle.adjusted(3, 7, -3, -7), 2, 2)
+            for i in range(3):
+                cy = grip.center().y() + (i - 1) * 5
+                p.drawEllipse(QPointF(grip.center().x(), cy), 1.4, 1.4)
 
         x = self.x_at(self.playhead)
         p.setPen(QPen(QColor("#ffffff"), 2))
-        p.drawLine(QPointF(x, 0), QPointF(x, h))
+        p.drawLine(QPointF(x, 20), QPointF(x, h))
+        label = format_time(self.playhead, False)
+        width = p.fontMetrics().horizontalAdvance(label) + 14
+        bubble = QRectF(min(max(x - width / 2, 0), max(0, w - width)),
+                        2, width, 18)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#ffffff"))
-        p.drawEllipse(QPointF(x, 9), 6, 6)
+        p.drawRoundedRect(bubble, 5, 5)
+        p.setPen(QColor("#14181f"))
+        p.drawText(bubble, Qt.AlignCenter, label)
 
     def mousePressEvent(self, event):
         if event.button() != Qt.LeftButton or self.total <= 0:
@@ -1622,7 +1791,6 @@ class TrimDialog(QDialog):
         self.start_seconds = 0.0
         self.end_seconds = self.total if self.total > 0 else None
         self._last_tick = 0.0
-        self._preview_at = 0.0
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(22, 18, 22, 18)
@@ -1636,15 +1804,12 @@ class TrimDialog(QDialog):
         name.setTextFormat(Qt.PlainText)
         lay.addWidget(name)
 
-        self.preview = QLabel()
-        self.preview.setObjectName("trimPreview")
-        self.preview.setAlignment(Qt.AlignCenter)
-        self.preview.setMinimumHeight(180)
-        self.preview.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.preview = PreviewCanvas()
         lay.addWidget(self.preview, 1)
 
         controls = QHBoxLayout()
         controls.setSpacing(10)
+        controls.addStretch(1)
         self.play = QPushButton("▶")
         self.play.setObjectName("playBtn")
         self.play.setFixedSize(34, 34)
@@ -1720,7 +1885,10 @@ class TrimDialog(QDialog):
         self.timer.timeout.connect(self._tick)
 
         self.loader = _PreviewLoader(path, self)
-        self.loader.frame_ready.connect(self._show_frame)
+        self.loader.frame_ready.connect(self._show_still)
+        self.player = _Player(path, video_size(path), self)
+        self.player.frame_ready.connect(self._show_play_frame)
+        self.player.finished.connect(self._play_finished)
         self.strip = _StripLoader(path, self.total, 12, self)
         self.strip.ready.connect(self.timeline.set_frames)
         if self.total > 0:
@@ -1736,12 +1904,15 @@ class TrimDialog(QDialog):
         self._update_clock()
 
     def _seeked(self, seconds):
-        if self.timer.isActive():
-            self.timer.stop()
-            self.play.setText("▶")
+        self._stop_playback()
         self.timeline.set_playhead(seconds)
         self._update_clock()
         self.loader.request(seconds)
+
+    def _stop_playback(self):
+        self.timer.stop()
+        self.player.stop()
+        self.play.setText("▶")
 
     def _fields_changed(self):
         raw_end = self.end.text().strip()
@@ -1765,26 +1936,27 @@ class TrimDialog(QDialog):
         self.timeline.set_range(min(self.timeline.playhead, self.timeline.end),
                                 self.timeline.end)
         self._range_changed(self.timeline.start, self.timeline.end)
-        self.loader.request(self.timeline.playhead)
+        self._seeked(self.timeline.playhead)
 
     def set_end_here(self):
         self.timeline.set_range(self.timeline.start,
                                 max(self.timeline.playhead, self.timeline.start))
         self._range_changed(self.timeline.start, self.timeline.end)
-        self.loader.request(self.timeline.playhead)
+        self._seeked(self.timeline.playhead)
 
     def toggle_play(self):
         if self.timer.isActive():
-            self.timer.stop()
-            self.play.setText("▶")
+            self._stop_playback()
+            self.loader.request(self.timeline.playhead)
             return
-        if self.timeline.playhead >= self.timeline.total - 0.05:
+        if self.total <= 0:
+            return
+        if self.timeline.playhead >= self.total - 0.05:
             self.timeline.set_playhead(0.0)
         self._last_tick = time.monotonic()
-        self._preview_at = 0.0
         self.timer.start()
         self.play.setText("❚❚")
-        self.loader.request(self.timeline.playhead)
+        self.player.start(self.timeline.playhead)
         self._update_clock()
 
     def _tick(self):
@@ -1793,24 +1965,26 @@ class TrimDialog(QDialog):
         self._last_tick = now
         if seconds >= self.timeline.total:
             seconds = self.timeline.total
-            self.timer.stop()
-            self.play.setText("▶")
+            self._stop_playback()
         self.timeline.set_playhead(seconds)
         self._update_clock()
-        if now - self._preview_at >= 0.18:
-            self._preview_at = now
-            self.loader.request(seconds)
+
+    def _play_finished(self):
+        if self.timer.isActive():
+            self.timer.stop()
+            self.play.setText("▶")
 
     def _update_clock(self):
         self.clock.setText(f"{format_time(self.timeline.playhead, False)} / "
                            f"{format_time(self.timeline.total, False)}")
 
-    def _show_frame(self, seconds, image):
-        if self.timer.isActive() or abs(seconds - self.timeline.playhead) <= 0.5:
-            pixmap = QPixmap.fromImage(image).scaled(
-                self.preview.size(), Qt.KeepAspectRatio,
-                Qt.SmoothTransformation)
-            self.preview.setPixmap(pixmap)
+    def _show_still(self, seconds, image):
+        if not self.timer.isActive() and abs(seconds - self.timeline.playhead) <= 0.5:
+            self.preview.set_image(image)
+
+    def _show_play_frame(self, seconds, image):
+        if self.timer.isActive():
+            self.preview.set_image(image)
 
     def accept(self):
         raw_end = self.end.text().strip()
@@ -1828,6 +2002,7 @@ class TrimDialog(QDialog):
     def done(self, result):
         self.timer.stop()
         self.loader.stop()
+        self.player.stop()
         super().done(result)
 
     def _warn(self, message):

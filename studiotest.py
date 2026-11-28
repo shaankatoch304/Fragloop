@@ -915,6 +915,12 @@ def test_trim(root):
     check(abs(timeline.x_at(60.0) - 499.5) < 0.01, "timeline x mapping")
     check(timeline.time_at(-50) == 0.0 and timeline.time_at(2000) == 120.0,
           "timeline scrub not clamped")
+    timeline.set_range(90.0, 30.0)
+    check(timeline.start == 90.0 and timeline.end == 90.0,
+          "a backwards range was not ordered")
+    timeline.set_range(-10.0, 500.0)
+    check(timeline.start == 0.0 and timeline.end == 120.0,
+          "a range outside the clip was not clamped")
 
     args = studio.trim_args(Path("in.mkv"), 10.0, 20.5, Path("out.mp4"))
     check(args[args.index("-ss") + 1] == "10.000", f"start args {args!r}")
@@ -931,6 +937,8 @@ def test_trim(root):
 
     clip = root / "clip.mkv"
     clip.write_bytes(b"x")
+    check(studio.video_size(clip) == (0, 0),
+          "a broken clip reported a video size")
     first = studio.trim_path(clip)
     check(first.name == "clip_trim.mp4", f"trim name {first.name!r}")
     first.write_bytes(b"x")
