@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QAbstractAnimation, QEvent, QObject, Qt, Slot
+from PySide6.QtCore import QAbstractAnimation, QEvent, QObject, QPoint, Qt, Slot
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
@@ -921,6 +921,21 @@ def test_trim(root):
     timeline.set_range(-10.0, 500.0)
     check(timeline.start == 0.0 and timeline.end == 120.0,
           "a range outside the clip was not clamped")
+    check(timeline.set_split(30.0), "split at the playhead was rejected")
+    check(timeline.split_at == 30.0 and timeline.start == 30.0
+          and timeline.end == 120.0, "split did not keep the right part")
+    QTest.mouseClick(timeline, Qt.LeftButton,
+                     pos=QPoint(round(timeline.x_at(15.0)), 80))
+    check(timeline.keep_side == "left" and timeline.start == 0.0
+          and timeline.end == 30.0,
+          "clicking the dimmed part did not keep it")
+    timeline.keep("right")
+    check(timeline.start == 30.0 and timeline.end == 120.0,
+          "split did not switch back to the right part")
+    timeline.clear_split()
+    check(timeline.split_at is None and timeline.start == 0.0
+          and timeline.end == 120.0, "unsplit did not restore the range")
+    check(not timeline.set_split(0.0), "split at the edge was allowed")
 
     args = studio.trim_args(Path("in.mkv"), 10.0, 20.5, Path("out.mp4"))
     check(args[args.index("-ss") + 1] == "10.000", f"start args {args!r}")
@@ -964,9 +979,127 @@ def test_trim(root):
         check(dialog.start_seconds == 10.0 and dialog.end_seconds is None,
               "open-ended range kept the wrong values")
         dialog.close()
+
+        split = studio.TrimDialog(clip, 120.0)
+        split.show()
+        app.processEvents()
+        split.timeline.set_playhead(30.0)
+        split.split_here()
+        check(split.timeline.split_at == 30.0, "dialog split point missing")
+        check(split.timeline.start == 30.0 and split.timeline.end == 120.0,
+              "dialog split did not keep the right part")
+        check(split.split.text() == "Unsplit", "split button did not change")
+        check("right part is kept" in split.hint.text(),
+              "split hint did not update")
+        split.timeline.keep("left")
+        check(split.timeline.start == 0.0 and split.timeline.end == 30.0,
+              "dialog split did not switch sides")
+        check(split.start.text() == "0:00.000",
+              "start field not synced after split")
+        check(split.end.text() == "0:30.000",
+              "end field not synced after split")
+        split.timeline.clear_split()
+        check(split.timeline.split_at is None
+              and split.timeline.start == 0.0
+              and split.timeline.end == 120.0,
+              "dialog unsplit did not restore the range")
+        check(split.split.text() == "Split", "split button did not reset")
+        split.timeline.set_playhead(30.0)
+        split.split_here()
+        split.accept()
+        check(split.start_seconds == 30.0 and split.end_seconds == 120.0,
+              "the split range was not saved")
+        split.close()
     finally:
         studio.TrimDialog._warn = original_warn
         studio.extract_frame = original_frame
+
+
+def test_strip_cache(root):
+    folder = root / "strip"
+    folder.mkdir()
+    clip = folder / "strip.mp4"
+    clip.write_bytes(b"x")
+    studio.THUMB_DIR.mkdir(parents=True, exist_ok=True)
+    sheet = QImage(studio.STRIP_WIDTH * studio.STRIP_FRAMES, 90,
+                   QImage.Format_RGB32)
+    sheet.fill(0x2a3340)
+    dest = studio.strip_cache_path(clip)
+    check(dest is not None, "no strip cache path")
+    check(sheet.save(str(dest)), "could not write the strip cache")
+    try:
+        frames = studio.load_strip(clip)
+        check(len(frames) == studio.STRIP_FRAMES,
+              f"strip cache gave {len(frames)} frames")
+        check(frames[0].width() == studio.STRIP_WIDTH, "strip frame width")
+        check(frames[0].height() == 90, "strip frame height")
+    finally:
+        dest.unlink(missing_ok=True)
+
+    original_extract = studio.extract_frame
+    studio.extract_frame = lambda path, seconds, width: seconds
+    try:
+        check(studio.extract_frames(Path("x"), [3.0, 1.0, 2.0], 10)
+              == [3.0, 1.0, 2.0], "parallel frame order changed")
+    finally:
+        studio.extract_frame = original_extract
+
+    built = folder / "built.mp4"
+    built.write_bytes(b"x")
+    built_dest = studio.strip_cache_path(built)
+    if built_dest is not None:
+        built_dest.unlink(missing_ok=True)
+    original_duration = studio.duration
+    original_size = studio.video_size
+    original_extract = studio.extract_frame
+    studio.duration = lambda path: 10.0
+    studio.video_size = lambda path: (1920, 1080)
+    studio.extract_frame = lambda path, seconds, width: QImage(
+        width, max(2, round(width * 9 / 16)), QImage.Format_RGB32)
+    try:
+        check(studio.build_strip(built) == built_dest,
+              "filmstrip was not cached")
+        frames = studio.load_strip(built)
+        check(len(frames) == studio.STRIP_FRAMES,
+              "built filmstrip has the wrong frame count")
+        calls = []
+        studio.extract_frame = lambda *args: calls.append(args)
+        check(studio.build_strip(built) == built_dest,
+              "cached filmstrip was not reused")
+        check(not calls, "cached filmstrip was rebuilt")
+    finally:
+        studio.duration = original_duration
+        studio.video_size = original_size
+        studio.extract_frame = original_extract
+        if built_dest is not None:
+            built_dest.unlink(missing_ok=True)
+
+    calls = []
+
+    class Cache:
+        def request(self, path):
+            calls.append(path)
+
+    cache = Cache()
+    original = studio.strip_cache
+    studio.strip_cache = lambda: cache
+    row = None
+    try:
+        row = row_for(clip)
+        check(calls == [clip], f"clip row preload calls {calls!r}")
+        row.close()
+        row.deleteLater()
+        app.processEvents()
+        calls.clear()
+        make_png(folder / "shot.png")
+        row = row_for(folder / "shot.png")
+        check(not calls, "screenshot row asked for a filmstrip")
+    finally:
+        studio.strip_cache = original
+        if row is not None:
+            row.close()
+            row.deleteLater()
+            app.processEvents()
 
 
 def test_video_args(root):
@@ -1158,6 +1291,7 @@ def main():
              test_missing_clip_mtime,
              test_concat_quoting, test_explorer_select_command,
              test_trim,
+             test_strip_cache,
              test_video_args, test_encoder_fallback, test_capture_fps,
              test_keyframe_args,
              test_closed_segments,

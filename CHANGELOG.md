@@ -6,6 +6,11 @@
   handles or type exact times, preview the clip in a framed player, and save
   the range as a new MP4. The range is copied instead of re-encoded, so video
   and audio keep their quality; cuts land on the nearest keyframe.
+- Split at the playhead in the trim editor, then click the dimmed part to keep
+  the other side. The saved range stays one stream copy, so quality is
+  untouched.
+- Filmstrips are built in the background as clips appear in the library, so
+  Trim opens with its timeline and preview already loaded.
 - Thumbnails and clip durations are built off the UI thread, so opening a
   large library no longer freezes the window.
 - A replay save still includes audio when ffprobe cannot report the concat

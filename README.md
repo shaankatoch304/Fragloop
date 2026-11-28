@@ -49,9 +49,12 @@ Choose **More info → Run anyway**.
   card with a record dot; each row names its type beside the badge.
 - **Instant save feedback** — a replay save or a recording stop appears in the
   library immediately as a "Saving…" row, then becomes the finished clip.
-- **Basic trimming** — right-click a clip and choose Trim for a filmstrip
-  timeline with draggable in/out handles and a framed preview player. The range
-  is stream-copied, so nothing is re-encoded; cuts land on the nearest keyframe.
+- **Fast trimming and splitting** - right-click a clip and choose Trim for a
+  filmstrip timeline with draggable in/out handles, a framed preview player,
+  and Split at the playhead; click the dimmed part to keep the other side.
+  Filmstrips are built in the background when clips appear, so the editor opens
+  ready. The range is stream-copied, so nothing is re-encoded; cuts land on the
+  nearest keyframe.
 - **Native window and tray** — a frameless, translucent clip library with
   thumbnails, clip count and total size, a preferences window for appearance,
   recording, clips and storage, and hotkeys that work while a game has focus.

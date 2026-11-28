@@ -43,6 +43,8 @@ THUMB_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "thumbs"
 BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 
 THUMB_W, THUMB_H = 148, 84
+STRIP_FRAMES = 12
+STRIP_WIDTH = 260
 APP_VERSION = "0.4.3"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
@@ -388,6 +390,96 @@ def extract_frame(path, seconds, width):
     return None if image.isNull() else image
 
 
+def extract_frames(path, times, width):
+    """Extract frames in parallel; daemon threads keep quit instant."""
+    results = [None] * len(times)
+    lock = threading.Lock()
+    pending = iter(range(len(times)))
+
+    def work():
+        while True:
+            with lock:
+                try:
+                    index = next(pending)
+                except StopIteration:
+                    return
+            results[index] = extract_frame(path, times[index], width)
+
+    threads = [threading.Thread(target=work, daemon=True)
+               for _ in range(min(4, len(times)))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return results
+
+
+def strip_cache_path(path):
+    """Where the cached filmstrip lives for this file version."""
+    try:
+        stamp = int(path.stat().st_mtime)
+    except OSError:
+        return None
+    return THUMB_DIR / f"{path.stem}_{stamp}_strip.png"
+
+
+def load_strip(path):
+    """The cached filmstrip frames, or [] when it has not been built yet."""
+    dest = strip_cache_path(path)
+    if dest is None or not dest.exists():
+        return []
+    sheet = QImage(str(dest))
+    if sheet.isNull():
+        return []
+    width = sheet.width() // STRIP_FRAMES
+    if width <= 0:
+        return []
+    return [sheet.copy(i * width, 0, width, sheet.height())
+            for i in range(STRIP_FRAMES)]
+
+
+def build_strip(path):
+    """Extract the filmstrip once, then reuse it from the cache."""
+    dest = strip_cache_path(path)
+    if dest is None:
+        return None
+    if dest.exists():
+        return dest
+    total = duration(path)
+    width, height = video_size(path)
+    if total <= 0 or width <= 0 or height <= 0:
+        return None
+    frame_h = max(2, round(STRIP_WIDTH * height / width))
+    frame_h -= frame_h % 2
+    times = [total * (i + 0.5) / STRIP_FRAMES for i in range(STRIP_FRAMES)]
+    frames = extract_frames(path, times, STRIP_WIDTH)
+    if any(image is None for image in frames):
+        return None
+    sheet = QImage(STRIP_WIDTH * STRIP_FRAMES, frame_h, QImage.Format_RGB32)
+    sheet.fill(0)
+    p = QPainter(sheet)
+    for i, image in enumerate(frames):
+        scaled = image.scaled(STRIP_WIDTH, frame_h,
+                              Qt.KeepAspectRatioByExpanding,
+                              Qt.SmoothTransformation)
+        left = (scaled.width() - STRIP_WIDTH) // 2
+        top = (scaled.height() - frame_h) // 2
+        p.drawImage(QRectF(i * STRIP_WIDTH, 0, STRIP_WIDTH, frame_h),
+                    scaled, QRectF(left, top, STRIP_WIDTH, frame_h))
+    p.end()
+    THUMB_DIR.mkdir(parents=True, exist_ok=True)
+    part = dest.with_suffix(".part.png")
+    if not sheet.save(str(part), "PNG"):
+        part.unlink(missing_ok=True)
+        return None
+    try:
+        os.replace(part, dest)
+    except OSError:
+        part.unlink(missing_ok=True)
+        return None
+    return dest
+
+
 def load_image(path):
     """Read a preview with size caps; a crafted image must not exhaust memory."""
     try:
@@ -429,6 +521,20 @@ def thumbnail(path):
         except (OSError, subprocess.TimeoutExpired):
             return None
     return dest if dest.exists() else None
+
+
+def cached_thumbnail(path):
+    """The library thumbnail if it is already cached; never runs ffmpeg."""
+    try:
+        stamp = int(path.stat().st_mtime)
+    except OSError:
+        return None
+    suffix = "_shot.png" if path.suffix.lower() == ".png" else "_v2.png"
+    dest = THUMB_DIR / f"{path.stem}_{stamp}{suffix}"
+    if not dest.exists():
+        return None
+    image = QImage(str(dest))
+    return None if image.isNull() else image
 
 
 class ThumbnailLoader(QObject):
@@ -474,6 +580,47 @@ def thumbnail_loader():
     if _thumbnail_loader is None:
         _thumbnail_loader = ThumbnailLoader()
     return _thumbnail_loader
+
+
+class StripCache:
+    """Build filmstrips in the background so Trim opens ready."""
+
+    def __init__(self):
+        self._queue = queue.Queue()
+        self._queued = set()
+        self._lock = threading.Lock()
+        threading.Thread(target=self._work, daemon=True).start()
+
+    def request(self, path):
+        dest = strip_cache_path(path)
+        if dest is None or dest.exists():
+            return
+        key = str(path)
+        with self._lock:
+            if key in self._queued:
+                return
+            self._queued.add(key)
+        self._queue.put(path)
+
+    def _work(self):
+        while True:
+            path = self._queue.get()
+            try:
+                build_strip(path)
+            except Exception:
+                pass
+            with self._lock:
+                self._queued.discard(str(path))
+
+
+_strip_cache = None
+
+
+def strip_cache():
+    global _strip_cache
+    if _strip_cache is None:
+        _strip_cache = StripCache()
+    return _strip_cache
 
 
 def rounded(pixmap, radius=12):
@@ -1377,12 +1524,10 @@ class _StripLoader(QObject):
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self):
-        frames = []
-        for i in range(self.count):
-            seconds = self.total * (i + 0.5) / self.count
-            image = extract_frame(self.path, seconds, 260)
-            if image is not None:
-                frames.append(image)
+        times = [self.total * (i + 0.5) / self.count
+                 for i in range(self.count)]
+        images = extract_frames(self.path, times, STRIP_WIDTH)
+        frames = [image for image in images if image is not None]
         try:
             self.ready.emit(frames)
         except RuntimeError:
@@ -1582,10 +1727,14 @@ class TrimTimeline(QWidget):
         self.playhead = 0.0
         self.frames = []
         self._drag = None
+        self.split_at = None
+        self.split_base = None
+        self.keep_side = None
         self.setMinimumHeight(152)
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Drag the white handles to set the trim; click to scrub")
+        self.setToolTip("Drag the white handles to set the trim; click to "
+                        "scrub; Split cuts at the playhead")
 
     def set_frames(self, frames):
         self.frames = list(frames)
@@ -1594,9 +1743,55 @@ class TrimTimeline(QWidget):
     def set_range(self, start, end):
         if self.total <= 0:
             return
+        self.drop_split()
         self.start = max(0.0, min(float(start), self.total))
         self.end = max(self.start, min(float(end), self.total))
         self.update()
+
+    def drop_split(self):
+        self.split_at = None
+        self.split_base = None
+        self.keep_side = None
+        self.update()
+
+    def set_split(self, seconds):
+        """Split the selection at `seconds`; the right part is kept."""
+        if self.total <= 0 or not (self.start + 0.05 < seconds < self.end - 0.05):
+            return False
+        self.split_base = (self.start, self.end)
+        self.split_at = float(seconds)
+        self.keep_side = "right"
+        self.start = self.split_at
+        self.end = self.split_base[1]
+        self.playhead = self.split_at
+        self.changed.emit(self.start, self.end)
+        self.seeked.emit(self.playhead)
+        self.update()
+        return True
+
+    def keep(self, side):
+        """Keep the left or right half of a split selection."""
+        if self.split_at is None or self.split_base is None:
+            return
+        self.keep_side = "left" if side == "left" else "right"
+        if self.keep_side == "left":
+            self.start, self.end = self.split_base[0], self.split_at
+        else:
+            self.start, self.end = self.split_at, self.split_base[1]
+        self.playhead = self.split_at
+        self.changed.emit(self.start, self.end)
+        self.seeked.emit(self.playhead)
+        self.update()
+
+    def clear_split(self):
+        """Restore the range that was split."""
+        if self.split_at is None:
+            return
+        if self.split_base is not None:
+            self.start, self.end = self.split_base
+        self.drop_split()
+        self.changed.emit(self.start, self.end)
+        self.seeked.emit(self.playhead)
 
     def set_playhead(self, seconds):
         self.playhead = max(0.0, min(float(seconds), self.total))
@@ -1723,10 +1918,28 @@ class TrimTimeline(QWidget):
         p.setPen(QColor("#14181f"))
         p.drawText(bubble, Qt.AlignCenter, label)
 
+        if self.split_at is not None:
+            sx = self.x_at(self.split_at)
+            p.setPen(QPen(QColor("#ffd166"), 2, Qt.DashLine))
+            p.drawLine(QPointF(sx, self.RULER_TOP), QPointF(sx, h))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#ffd166"))
+            p.drawEllipse(QPointF(sx, self.RULER_TOP + 3), 3, 3)
+
     def mousePressEvent(self, event):
         if event.button() != Qt.LeftButton or self.total <= 0:
             return
         x = event.position().x()
+        if self.split_at is not None and self.split_base is not None:
+            seconds = self.time_at(x)
+            if (self.keep_side == "right"
+                    and self.split_base[0] <= seconds < self.split_at):
+                self.keep("left")
+                return
+            if (self.keep_side == "left"
+                    and self.split_at < seconds <= self.split_base[1]):
+                self.keep("right")
+                return
         ds = abs(x - self.x_at(self.start))
         de = abs(x - self.x_at(self.end))
         if ds <= 11 and ds <= de:
@@ -1758,6 +1971,7 @@ class TrimTimeline(QWidget):
         self._drag = None
 
     def _move_handle(self, x):
+        self.drop_split()
         seconds = self.time_at(x)
         if self._drag == "start":
             self.start = min(seconds, self.end)
@@ -1809,6 +2023,11 @@ class TrimDialog(QDialog):
 
         controls = QHBoxLayout()
         controls.setSpacing(10)
+        self.split = QPushButton("Split")
+        self.split.setObjectName("setOpen")
+        self.split.setToolTip("Split at the playhead, then click the part to keep")
+        self.split.clicked.connect(self.split_here)
+        controls.addWidget(self.split)
         controls.addStretch(1)
         self.play = QPushButton("▶")
         self.play.setObjectName("playBtn")
@@ -1861,11 +2080,10 @@ class TrimDialog(QDialog):
         self.start.editingFinished.connect(self._fields_changed)
         self.end.editingFinished.connect(self._fields_changed)
 
-        hint = QLabel("Cuts land on the nearest keyframe (up to 2 s); video "
-                      "and audio are copied unchanged.")
-        hint.setObjectName("rowValue")
-        hint.setWordWrap(True)
-        lay.addWidget(hint)
+        self.hint = QLabel()
+        self.hint.setObjectName("rowValue")
+        self.hint.setWordWrap(True)
+        lay.addWidget(self.hint)
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
@@ -1889,10 +2107,19 @@ class TrimDialog(QDialog):
         self.player = _Player(path, video_size(path), self)
         self.player.frame_ready.connect(self._show_play_frame)
         self.player.finished.connect(self._play_finished)
-        self.strip = _StripLoader(path, self.total, 12, self)
+        self.strip = _StripLoader(path, self.total, STRIP_FRAMES, self)
         self.strip.ready.connect(self.timeline.set_frames)
+        cached_frames = load_strip(path)
+        if cached_frames:
+            self.timeline.set_frames(cached_frames)
+        placeholder = cached_thumbnail(path)
+        if placeholder is not None:
+            self.preview.set_image(placeholder)
+        elif cached_frames:
+            self.preview.set_image(cached_frames[0])
         if self.total > 0:
-            self.strip.start()
+            if not cached_frames:
+                self.strip.start()
             self.loader.request(0.0)
         self._range_changed(0.0, self.total)
         self._update_clock()
@@ -1901,7 +2128,27 @@ class TrimDialog(QDialog):
         self.start.setText(format_time(start))
         self.end.setText(format_time(end))
         self.selected.setText(f"{end - start:.1f} s selected")
+        self.split.setText("Unsplit" if self.timeline.split_at is not None
+                           else "Split")
+        if self.timeline.split_at is None:
+            self.hint.setText(
+                "Drag the handles or split at the playhead. Cuts land on the "
+                "nearest keyframe (up to 2 s); video and audio are copied "
+                "unchanged.")
+        else:
+            kept = "right" if self.timeline.keep_side == "right" else "left"
+            other = "left" if kept == "right" else "right"
+            self.hint.setText(
+                f"The {kept} part is kept; click the dimmed {other} part to "
+                "keep that instead. Video and audio are copied unchanged.")
         self._update_clock()
+
+    def split_here(self):
+        if self.timeline.split_at is not None:
+            self.timeline.clear_split()
+            return
+        if not self.timeline.set_split(self.timeline.playhead):
+            self._warn("Move the playhead inside the selection first.")
 
     def _seeked(self, seconds):
         self._stop_playback()
@@ -2153,6 +2400,8 @@ class ClipRow(QWidget):
             loader = thumbnail_loader()
             loader.ready.connect(self._thumb_loaded)
             loader.request(path)
+            if not self.shot:
+                strip_cache().request(path)
 
     def _thumb_loaded(self, path, png, seconds):
         if path != str(self.path):
