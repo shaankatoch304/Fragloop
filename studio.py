@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
                                QFrame, QGraphicsOpacityEffect, QHBoxLayout,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMainWindow, QMenu, QMessageBox, QPushButton,
-                               QScrollArea, QSlider, QStackedWidget,
+                               QScrollArea, QSizePolicy, QSlider, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 APP_DIR = (Path(sys.executable).resolve().parent
@@ -223,6 +223,22 @@ QMenu {
 QMenu::item { padding: 6px 18px 6px 12px; border-radius: 6px; }
 QMenu::item:selected { background: #1a1f29; color: #ffffff; }
 QDialog#trimDialog { background: #0b0d11; }
+QLabel#trimPreview { background: #000000; border-radius: 12px; }
+QLabel#trimClock {
+    color: #e6e9f0; font-family: "Consolas"; font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#playBtn {
+    color: #0b0d11; background: #e6e9f0; border: none;
+    border-radius: 17px; font-size: 13px; padding-bottom: 2px;
+}
+QPushButton#playBtn:hover { background: #ffffff; }
+QPushButton#trimGo {
+    color: #ffffff; background: #7c3aed; border: none;
+    border-radius: 10px; padding: 6px 18px;
+    font-family: "Segoe UI"; font-size: 12px;
+}
+QPushButton#trimGo:hover { background: #8b5cf6; }
 QLineEdit {
     color: #e6e9f0; background: #14181f; border: 1px solid #222835;
     border-radius: 10px; padding: 5px 10px;
@@ -280,6 +296,18 @@ def parse_time(text):
     return seconds
 
 
+def format_time(seconds, precise=True):
+    """`m:ss.mmm` for fields, `m:ss` for the ruler and clock."""
+    ms = int(round(max(0.0, float(seconds)) * 1000))
+    hours, rem = divmod(ms, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    secs, millis = divmod(rem, 1000)
+    head = f"{hours}:{minutes:02d}" if hours else f"{minutes}"
+    if precise:
+        return f"{head}:{secs:02d}.{millis:03d}"
+    return f"{head}:{secs:02d}"
+
+
 def trim_path(path):
     """A free `_trim.mp4` name beside the source; a part file also counts."""
     out = path.with_name(path.stem + "_trim.mp4")
@@ -328,6 +356,25 @@ def trim_clip(src, start, end, out):
     except OSError:
         pass
     return None
+
+
+def extract_frame(path, seconds, width):
+    """One accurate frame at `seconds`, scaled to `width`; None on failure."""
+    try:
+        r = subprocess.run(
+            [str(FFMPEG), "-hide_banner", "-loglevel", "error",
+             "-ss", f"{max(0.0, float(seconds)):.3f}", "-i", str(path),
+             "-frames:v", "1", "-an", "-sn",
+             "-vf", f"scale={int(width)}:-2,format=rgb24",
+             "-f", "image2pipe", "-vcodec", "png", "-"],
+            capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
+            timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode != 0 or not r.stdout:
+        return None
+    image = QImage.fromData(r.stdout)
+    return None if image.isNull() else image
 
 
 def load_image(path):
@@ -1304,22 +1351,283 @@ def explorer_select_command(path):
     return f'explorer /select,"{path}"'
 
 
-class TrimDialog(QDialog):
-    """Ask for a range; the range is copied, never re-encoded."""
+class _StripLoader(QObject):
+    """Extract a few evenly spaced frames for the timeline, off the UI thread."""
+
+    ready = Signal(list)
+
+    def __init__(self, path, total, count, parent=None):
+        super().__init__(parent)
+        self.path = path
+        self.total = total
+        self.count = count
+
+    def start(self):
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        frames = []
+        for i in range(self.count):
+            seconds = self.total * (i + 0.5) / self.count
+            image = extract_frame(self.path, seconds, 260)
+            if image is not None:
+                frames.append(image)
+        try:
+            self.ready.emit(frames)
+        except RuntimeError:
+            pass  # the dialog closed
+
+
+class _PreviewLoader(QObject):
+    """One worker; a new request replaces a pending one instead of queueing."""
+
+    frame_ready = Signal(float, QImage)
 
     def __init__(self, path, parent=None):
+        super().__init__(parent)
+        self.path = path
+        self._wake = threading.Condition()
+        self._seconds = None
+        self._stop = False
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def request(self, seconds):
+        with self._wake:
+            self._seconds = seconds
+            self._wake.notify()
+
+    def stop(self):
+        with self._wake:
+            self._stop = True
+            self._wake.notify()
+
+    def _run(self):
+        while True:
+            with self._wake:
+                while self._seconds is None and not self._stop:
+                    self._wake.wait()
+                if self._stop:
+                    return
+                seconds, self._seconds = self._seconds, None
+            image = extract_frame(self.path, seconds, 760)
+            if image is None:
+                continue
+            try:
+                self.frame_ready.emit(seconds, image)
+            except RuntimeError:
+                return  # the dialog closed
+
+
+class TrimTimeline(QWidget):
+    """Filmstrip with draggable in/out handles and a scrubbable playhead."""
+
+    changed = Signal(float, float)
+    seeked = Signal(float)
+    TOP = 30
+
+    def __init__(self, total, parent=None):
+        super().__init__(parent)
+        self.total = max(float(total), 0.0)
+        self.start = 0.0
+        self.end = self.total
+        self.playhead = 0.0
+        self.frames = []
+        self._drag = None
+        self.setMinimumHeight(132)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Drag the white handles to set the trim; click to scrub")
+
+    def set_frames(self, frames):
+        self.frames = list(frames)
+        self.update()
+
+    def set_range(self, start, end):
+        if self.total <= 0:
+            return
+        self.start = max(0.0, min(float(start), self.total))
+        self.end = max(self.start, min(float(end), self.total))
+        self.update()
+
+    def set_playhead(self, seconds):
+        self.playhead = max(0.0, min(float(seconds), self.total))
+        self.update()
+
+    def x_at(self, seconds):
+        if self.total <= 0 or self.width() <= 1:
+            return 0.0
+        return seconds / self.total * (self.width() - 1)
+
+    def time_at(self, x):
+        if self.total <= 0 or self.width() <= 1:
+            return 0.0
+        return max(0.0, min(self.total, x / (self.width() - 1) * self.total))
+
+    def _ticks(self):
+        if self.total <= 0:
+            return []
+        target = self.total / max(1.0, self.width() / 90.0)
+        for step in (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800,
+                     3600, 7200):
+            if step >= target:
+                break
+        ticks = []
+        t = 0.0
+        while t < self.total:
+            ticks.append(t)
+            t += step
+        return ticks
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        top = self.TOP
+        strip = QRectF(0, top, w, h - top)
+        clip = QPainterPath()
+        clip.addRoundedRect(strip, 10, 10)
+
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#14181f"))
+        p.drawPath(clip)
+
+        font = p.font()
+        font.setFamily("Segoe UI")
+        font.setPointSizeF(8.5)
+        p.setFont(font)
+        for t in self._ticks():
+            x = self.x_at(t)
+            p.setPen(QColor("#2b3342"))
+            p.drawLine(QPointF(x, top - 7), QPointF(x, top - 3))
+            p.setPen(QColor("#79829a"))
+            if x + 48 < w:
+                p.drawText(QRectF(x + 4, 2, 70, 18),
+                           Qt.AlignLeft | Qt.AlignVCenter, format_time(t, False))
+
+        if self.frames:
+            p.save()
+            p.setClipPath(clip)
+            slot = w / len(self.frames)
+            for i, image in enumerate(self.frames):
+                target = QRectF(i * slot, top, slot, h - top)
+                scaled = image.scaled(
+                    max(1, round(target.width())), max(1, round(target.height())),
+                    Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+                source = QRectF((scaled.width() - target.width()) / 2,
+                                (scaled.height() - target.height()) / 2,
+                                target.width(), target.height())
+                p.drawImage(target, scaled, source)
+                if i:
+                    p.setPen(QPen(QColor(0, 0, 0, 120), 1))
+                    p.drawLine(QPointF(i * slot, top), QPointF(i * slot, h))
+            p.restore()
+        else:
+            p.setPen(QColor("#4f586b"))
+            p.drawText(strip, Qt.AlignCenter, "Loading preview…")
+
+        x_start = self.x_at(self.start)
+        x_end = self.x_at(self.end)
+        p.save()
+        p.setClipPath(clip)
+        p.fillRect(QRectF(0, top, x_start, h - top), QColor(0, 0, 0, 150))
+        p.fillRect(QRectF(x_end, top, w - x_end, h - top), QColor(0, 0, 0, 150))
+        p.restore()
+
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor("#a06cff"), 2))
+        p.drawRoundedRect(
+            QRectF(x_start, top + 1, x_end - x_start, h - top - 2), 9, 9)
+
+        p.setPen(Qt.NoPen)
+        for x in (x_start, x_end):
+            handle = QRectF(min(max(x - 6, 0), max(0, w - 12)),
+                            top + 9, 12, h - top - 18)
+            p.setBrush(QColor("#ffffff"))
+            p.drawRoundedRect(handle, 6, 6)
+            p.setBrush(QColor("#a06cff"))
+            p.drawRoundedRect(handle.adjusted(3, 7, -3, -7), 2, 2)
+
+        x = self.x_at(self.playhead)
+        p.setPen(QPen(QColor("#ffffff"), 2))
+        p.drawLine(QPointF(x, 0), QPointF(x, h))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#ffffff"))
+        p.drawEllipse(QPointF(x, 9), 6, 6)
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.LeftButton or self.total <= 0:
+            return
+        x = event.position().x()
+        ds = abs(x - self.x_at(self.start))
+        de = abs(x - self.x_at(self.end))
+        if ds <= 11 and ds <= de:
+            self._drag = "start"
+            self._move_handle(x)
+        elif de <= 11:
+            self._drag = "end"
+            self._move_handle(x)
+        else:
+            self._drag = "playhead"
+            self._scrub(x)
+        self.update()
+
+    def mouseMoveEvent(self, event):
+        if self.total <= 0:
+            return
+        x = event.position().x()
+        if self._drag:
+            if self._drag == "playhead":
+                self._scrub(x)
+            else:
+                self._move_handle(x)
+            return
+        near = min(abs(x - self.x_at(self.start)),
+                   abs(x - self.x_at(self.end))) <= 11
+        self.setCursor(Qt.SizeHorCursor if near else Qt.PointingHandCursor)
+
+    def mouseReleaseEvent(self, event):
+        self._drag = None
+
+    def _move_handle(self, x):
+        seconds = self.time_at(x)
+        if self._drag == "start":
+            self.start = min(seconds, self.end)
+            self.playhead = self.start
+        else:
+            self.end = max(seconds, self.start)
+            self.playhead = self.end
+        self.changed.emit(self.start, self.end)
+        self.seeked.emit(self.playhead)
+        self.update()
+
+    def _scrub(self, x):
+        self.playhead = self.time_at(x)
+        self.seeked.emit(self.playhead)
+        self.update()
+
+
+class TrimDialog(QDialog):
+    """A filmstrip timeline: drag the handles, preview, then copy the range."""
+
+    def __init__(self, path, total, parent=None):
         super().__init__(parent)
         self.setObjectName("trimDialog")
         self.setWindowTitle("Trim clip")
         self.setWindowIcon(app_icon())
         self.setWindowModality(Qt.WindowModal)
-        self.setFixedWidth(450)
+        self.resize(940, 720)
+        self.setMinimumSize(780, 620)
+        self.path = path
+        self.total = max(float(total), 0.0)
         self.start_seconds = 0.0
-        self.end_seconds = None
+        self.end_seconds = self.total if self.total > 0 else None
+        self._last_tick = 0.0
+        self._preview_at = 0.0
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(22, 20, 22, 18)
-        lay.setSpacing(12)
+        lay.setContentsMargins(22, 18, 22, 18)
+        lay.setSpacing(10)
+
         title = QLabel("Trim clip")
         title.setObjectName("pageTitle")
         lay.addWidget(title)
@@ -1328,28 +1636,68 @@ class TrimDialog(QDialog):
         name.setTextFormat(Qt.PlainText)
         lay.addWidget(name)
 
-        row = QHBoxLayout()
-        row.setSpacing(8)
+        self.preview = QLabel()
+        self.preview.setObjectName("trimPreview")
+        self.preview.setAlignment(Qt.AlignCenter)
+        self.preview.setMinimumHeight(180)
+        self.preview.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        lay.addWidget(self.preview, 1)
+
+        controls = QHBoxLayout()
+        controls.setSpacing(10)
+        self.play = QPushButton("▶")
+        self.play.setObjectName("playBtn")
+        self.play.setFixedSize(34, 34)
+        self.play.setCursor(Qt.PointingHandCursor)
+        self.play.setToolTip("Play or pause the preview")
+        self.play.clicked.connect(self.toggle_play)
+        controls.addWidget(self.play)
+        self.clock = QLabel()
+        self.clock.setObjectName("trimClock")
+        controls.addWidget(self.clock)
+        controls.addStretch(1)
+        set_start = QPushButton("Set start")
+        set_start.setObjectName("setOpen")
+        set_start.clicked.connect(self.set_start_here)
+        set_end = QPushButton("Set end")
+        set_end.setObjectName("setOpen")
+        set_end.clicked.connect(self.set_end_here)
+        controls.addWidget(set_start)
+        controls.addWidget(set_end)
+        lay.addLayout(controls)
+
+        self.timeline = TrimTimeline(self.total)
+        self.timeline.setEnabled(self.total > 0)
+        self.timeline.changed.connect(self._range_changed)
+        self.timeline.seeked.connect(self._seeked)
+        lay.addWidget(self.timeline)
+
+        fields = QHBoxLayout()
+        fields.setSpacing(8)
         start = QLabel("Start")
         start.setObjectName("rowLabel")
-        self.start = QLineEdit("0:00")
-        self.start.setPlaceholderText("0:00")
-        self.start.setFixedWidth(120)
+        self.start = QLineEdit(format_time(0))
+        self.start.setFixedWidth(110)
         end = QLabel("End")
         end.setObjectName("rowLabel")
-        self.end = QLineEdit()
-        self.end.setPlaceholderText("end of clip")
-        self.end.setFixedWidth(120)
-        row.addWidget(start)
-        row.addWidget(self.start)
-        row.addSpacing(10)
-        row.addWidget(end)
-        row.addWidget(self.end)
-        row.addStretch(1)
-        lay.addLayout(row)
+        self.end = QLineEdit(format_time(self.total))
+        self.end.setFixedWidth(110)
+        self.selected = QLabel()
+        self.selected.setObjectName("rowValue")
+        fields.addWidget(start)
+        fields.addWidget(self.start)
+        fields.addSpacing(10)
+        fields.addWidget(end)
+        fields.addWidget(self.end)
+        fields.addSpacing(10)
+        fields.addWidget(self.selected)
+        fields.addStretch(1)
+        lay.addLayout(fields)
+        self.start.editingFinished.connect(self._fields_changed)
+        self.end.editingFinished.connect(self._fields_changed)
 
-        hint = QLabel("Seconds or h:mm:ss. Cuts land on the nearest keyframe "
-                      "(up to 2 s); video and audio are copied unchanged.")
+        hint = QLabel("Cuts land on the nearest keyframe (up to 2 s); video "
+                      "and audio are copied unchanged.")
         hint.setObjectName("rowValue")
         hint.setWordWrap(True)
         lay.addWidget(hint)
@@ -1360,12 +1708,109 @@ class TrimDialog(QDialog):
         cancel.setObjectName("setOpen")
         cancel.clicked.connect(self.reject)
         trim = QPushButton("Trim")
-        trim.setObjectName("setOpen")
+        trim.setObjectName("trimGo")
         trim.setDefault(True)
         trim.clicked.connect(self.accept)
         buttons.addWidget(cancel)
         buttons.addWidget(trim)
         lay.addLayout(buttons)
+
+        self.timer = QTimer(self)
+        self.timer.setInterval(33)
+        self.timer.timeout.connect(self._tick)
+
+        self.loader = _PreviewLoader(path, self)
+        self.loader.frame_ready.connect(self._show_frame)
+        self.strip = _StripLoader(path, self.total, 12, self)
+        self.strip.ready.connect(self.timeline.set_frames)
+        if self.total > 0:
+            self.strip.start()
+            self.loader.request(0.0)
+        self._range_changed(0.0, self.total)
+        self._update_clock()
+
+    def _range_changed(self, start, end):
+        self.start.setText(format_time(start))
+        self.end.setText(format_time(end))
+        self.selected.setText(f"{end - start:.1f} s selected")
+        self._update_clock()
+
+    def _seeked(self, seconds):
+        if self.timer.isActive():
+            self.timer.stop()
+            self.play.setText("▶")
+        self.timeline.set_playhead(seconds)
+        self._update_clock()
+        self.loader.request(seconds)
+
+    def _fields_changed(self):
+        raw_end = self.end.text().strip()
+        start = parse_time(self.start.text())
+        end = parse_time(raw_end) if raw_end else None
+        if start is None or (raw_end and end is None):
+            self._revert_fields()
+            return
+        if end is not None and end <= start:
+            self._revert_fields()
+            return
+        self.timeline.set_range(start, end if end is not None else self.total)
+        self._range_changed(self.timeline.start, self.timeline.end)
+        self._seeked(start)
+
+    def _revert_fields(self):
+        self.start.setText(format_time(self.timeline.start))
+        self.end.setText(format_time(self.timeline.end))
+
+    def set_start_here(self):
+        self.timeline.set_range(min(self.timeline.playhead, self.timeline.end),
+                                self.timeline.end)
+        self._range_changed(self.timeline.start, self.timeline.end)
+        self.loader.request(self.timeline.playhead)
+
+    def set_end_here(self):
+        self.timeline.set_range(self.timeline.start,
+                                max(self.timeline.playhead, self.timeline.start))
+        self._range_changed(self.timeline.start, self.timeline.end)
+        self.loader.request(self.timeline.playhead)
+
+    def toggle_play(self):
+        if self.timer.isActive():
+            self.timer.stop()
+            self.play.setText("▶")
+            return
+        if self.timeline.playhead >= self.timeline.total - 0.05:
+            self.timeline.set_playhead(0.0)
+        self._last_tick = time.monotonic()
+        self._preview_at = 0.0
+        self.timer.start()
+        self.play.setText("❚❚")
+        self.loader.request(self.timeline.playhead)
+        self._update_clock()
+
+    def _tick(self):
+        now = time.monotonic()
+        seconds = self.timeline.playhead + now - self._last_tick
+        self._last_tick = now
+        if seconds >= self.timeline.total:
+            seconds = self.timeline.total
+            self.timer.stop()
+            self.play.setText("▶")
+        self.timeline.set_playhead(seconds)
+        self._update_clock()
+        if now - self._preview_at >= 0.18:
+            self._preview_at = now
+            self.loader.request(seconds)
+
+    def _update_clock(self):
+        self.clock.setText(f"{format_time(self.timeline.playhead, False)} / "
+                           f"{format_time(self.timeline.total, False)}")
+
+    def _show_frame(self, seconds, image):
+        if self.timer.isActive() or abs(seconds - self.timeline.playhead) <= 0.5:
+            pixmap = QPixmap.fromImage(image).scaled(
+                self.preview.size(), Qt.KeepAspectRatio,
+                Qt.SmoothTransformation)
+            self.preview.setPixmap(pixmap)
 
     def accept(self):
         raw_end = self.end.text().strip()
@@ -1379,6 +1824,11 @@ class TrimDialog(QDialog):
             return
         self.start_seconds, self.end_seconds = start, end
         super().accept()
+
+    def done(self, result):
+        self.timer.stop()
+        self.loader.stop()
+        super().done(result)
 
     def _warn(self, message):
         QMessageBox(QMessageBox.Warning, "Check the time", message,
@@ -1635,7 +2085,7 @@ class ClipRow(QWidget):
     def _trim(self):
         if self.pending or self.shot or self._trim_done is None:
             return
-        dialog = TrimDialog(self.path, self)
+        dialog = TrimDialog(self.path, duration(self.path), self)
         if dialog.exec() != QDialog.Accepted:
             return
         out = trim_path(self.path)

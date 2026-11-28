@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- Right-click a clip and choose Trim to save a range as a new MP4. The range is
-  copied instead of re-encoded, so video and audio keep their quality; cuts
-  land on the nearest keyframe.
+- Right-click a clip and choose Trim for a filmstrip timeline: drag the in/out
+  handles or type exact times, preview frames, and save the range as a new MP4.
+  The range is copied instead of re-encoded, so video and audio keep their
+  quality; cuts land on the nearest keyframe.
 - Thumbnails and clip durations are built off the UI thread, so opening a
   large library no longer freezes the window.
 - A replay save still includes audio when ffprobe cannot report the concat

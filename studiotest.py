@@ -903,6 +903,18 @@ def test_trim(root):
     check(studio.parse_time("1:02:03.5") == 3723.5, "h:mm:ss rejected")
     for bad in ("", "abc", "1:99", "-1", "1:2:3:4"):
         check(studio.parse_time(bad) is None, f"bad time accepted: {bad!r}")
+    check(studio.format_time(0) == "0:00.000", "zero time format")
+    check(studio.format_time(62.5) == "1:02.500", "minute time format")
+    check(studio.format_time(3723.5) == "1:02:03.500", "hour time format")
+    check(studio.format_time(62.5, False) == "1:02", "clock format")
+
+    timeline = studio.TrimTimeline(120.0)
+    timeline.resize(1000, 132)
+    check(timeline.time_at(0) == 0.0 and timeline.time_at(999) == 120.0,
+          "timeline does not span the clip")
+    check(abs(timeline.x_at(60.0) - 499.5) < 0.01, "timeline x mapping")
+    check(timeline.time_at(-50) == 0.0 and timeline.time_at(2000) == 120.0,
+          "timeline scrub not clamped")
 
     args = studio.trim_args(Path("in.mkv"), 10.0, 20.5, Path("out.mp4"))
     check(args[args.index("-ss") + 1] == "10.000", f"start args {args!r}")
@@ -926,9 +938,11 @@ def test_trim(root):
           "a second trim would overwrite the first")
 
     original_warn = studio.TrimDialog._warn
+    original_frame = studio.extract_frame
     studio.TrimDialog._warn = lambda self, message: None
+    studio.extract_frame = lambda path, seconds, width: None
     try:
-        dialog = studio.TrimDialog(clip)
+        dialog = studio.TrimDialog(clip, 120.0)
         dialog.start.setText("1:00")
         dialog.end.setText("0:30")
         dialog.accept()
@@ -944,6 +958,7 @@ def test_trim(root):
         dialog.close()
     finally:
         studio.TrimDialog._warn = original_warn
+        studio.extract_frame = original_frame
 
 
 def test_video_args(root):
