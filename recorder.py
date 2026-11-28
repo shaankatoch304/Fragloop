@@ -1344,8 +1344,8 @@ def _save_replay():
             return
         _log(f"replay save: {len(chosen)} segments, newest {chosen[-1].name}, "
              f"age {time.time() - chosen[-1].stat().st_mtime:.1f}s")
-        # The save needs room for the concat and the MP4 at the same time.
-        # Filling the disk mid-save leaves a broken clip in the replay folder.
+        # Leave room for the MP4 plus a copy's worth of headroom: filling the
+        # disk mid-save leaves a broken clip in the replay folder.
         need = sum(p.stat().st_size for p in chosen) * 2 + 2 * 2**30
         try:
             free = shutil.disk_usage(OUT_DIR).free
