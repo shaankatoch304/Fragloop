@@ -578,6 +578,7 @@ def test_manual_audio_keep(root):
     import recorder
     original_dir = recorder.BUFFER_DIR
     original_keep = recorder._manual_audio_keep
+    original_video = recorder._manual_video_keep
     original_segments = recorder._keep_segments
     original_audio = recorder.KEEP_AUDIO_FILES
     recorder.BUFFER_DIR = root / "manual-prune"
@@ -588,23 +589,85 @@ def test_manual_audio_keep(root):
         for i in range(4):
             (recorder.BUFFER_DIR / f"aud_{i}.pcm").write_bytes(b"x")
             (recorder.BUFFER_DIR / f"mic_{i}.pcm").write_bytes(b"x")
+            (recorder.BUFFER_DIR / f"buf_{i}.mkv").write_bytes(b"x")
         recorder._manual_audio_keep = True
+        recorder._manual_video_keep = True
         recorder._prune_buffer()
         check(len(list(recorder.BUFFER_DIR.glob("aud_*.pcm"))) == 4,
               "audio chunks needed by a manual clip were pruned")
         check(len(list(recorder.BUFFER_DIR.glob("mic_*.pcm"))) == 4,
               "mic chunks needed by a manual clip were pruned")
+        check(len(list(recorder.BUFFER_DIR.glob("buf_*.mkv"))) == 4,
+              "video segments needed by a manual clip were pruned")
         recorder._manual_audio_keep = False
+        recorder._manual_video_keep = False
         recorder._prune_buffer()
         check(len(list(recorder.BUFFER_DIR.glob("aud_*.pcm"))) == 2,
               "audio chunks were not pruned after the clip")
         check(len(list(recorder.BUFFER_DIR.glob("mic_*.pcm"))) == 2,
               "mic chunks were not pruned after the clip")
+        check(len(list(recorder.BUFFER_DIR.glob("buf_*.mkv"))) == 2,
+              "video segments were not pruned after the clip")
     finally:
         recorder.BUFFER_DIR = original_dir
         recorder._manual_audio_keep = original_keep
+        recorder._manual_video_keep = original_video
         recorder._keep_segments = original_segments
         recorder.KEEP_AUDIO_FILES = original_audio
+
+
+def test_manual_clip_uses_buffer(root):
+    import recorder
+    original = (recorder.BUFFER_DIR, recorder.RECORD_DIR, recorder._buffer_on,
+                recorder._buf_audio_thread, recorder._mic_thread,
+                recorder._mic_setting, recorder._icon, recorder._notify,
+                recorder._log, recorder._recording, recorder._proc,
+                recorder._video, recorder._final, recorder._manual_segments,
+                recorder._manual_first, recorder._manual_video_keep,
+                recorder._manual_audio_keep)
+    audio_thread = threading.Thread(target=lambda: time.sleep(30), daemon=True)
+    audio_thread.start()
+    recorder.BUFFER_DIR = root / "clip-buffer"
+    recorder.BUFFER_DIR.mkdir()
+    recorder.RECORD_DIR = root / "clip-record"
+    recorder.RECORD_DIR.mkdir()
+    recorder._buffer_on = True
+    recorder._buf_audio_thread = audio_thread
+    recorder._mic_thread = None
+    recorder._mic_setting = lambda: None
+    recorder._icon = None
+    recorder._notify = lambda text: None
+    recorder._log = lambda text: None
+    recorder._proc = None
+    recorder._recording = False
+    for name in ("buf_1.mkv", "buf_2.mkv"):
+        (recorder.BUFFER_DIR / name).write_bytes(b"x")
+    try:
+        recorder._start()
+        check(recorder._recording, "buffer-backed recording did not start")
+        check(recorder._proc is None,
+              "a second encoder started while the buffer was on")
+        check(recorder._manual_video_keep,
+              "buffer segments would be pruned during the clip")
+        check(recorder._manual_segments
+              == set(recorder.BUFFER_DIR.glob("buf_*.mkv")),
+              "existing buffer segments were not marked")
+        check(recorder._manual_first.name == "buf_2.mkv",
+              "newest closed segment was not kept as pre-roll")
+        (recorder.BUFFER_DIR / "buf_3.mkv").write_bytes(b"x")
+        check([p.name for p in recorder._clip_segments(
+                  recorder._closed_segments(), recorder._manual_segments,
+                  recorder._manual_first)]
+              == ["buf_2.mkv", "buf_3.mkv"],
+              "clip segments did not start at the pre-roll segment")
+    finally:
+        (recorder.BUFFER_DIR, recorder.RECORD_DIR, recorder._buffer_on,
+         recorder._buf_audio_thread, recorder._mic_thread,
+         recorder._mic_setting, recorder._icon, recorder._notify,
+         recorder._log, recorder._recording, recorder._proc,
+         recorder._video, recorder._final, recorder._manual_segments,
+         recorder._manual_first, recorder._manual_video_keep,
+         recorder._manual_audio_keep) = original
 
 
 def test_buffer_failure_stops_audio(root):
@@ -909,14 +972,6 @@ def test_keyframe_args(root):
           f"keyframe interval {software!r}")
 
 
-def test_replay_duration_fallback(root):
-    import recorder
-    check(recorder._replay_duration(0.0, 5) == 10.0,
-          "a failed duration probe muted the replay audio")
-    check(recorder._replay_duration(9.5, 5) == 9.5,
-          "a good duration probe was overridden")
-
-
 def test_closed_segments(root):
     import recorder
     original = recorder.BUFFER_DIR
@@ -1020,6 +1075,7 @@ def main():
              test_open_log, test_folder_menu_action,
              test_prune_cleans_stale_temp_files,
              test_manual_audio_anchor, test_manual_audio_keep,
+             test_manual_clip_uses_buffer,
              test_buffer_failure_stops_audio,
              test_recording_room_check,
              test_recording_path_avoids_collisions,
@@ -1031,7 +1087,6 @@ def main():
              test_concat_quoting, test_explorer_select_command,
              test_video_args, test_encoder_fallback, test_capture_fps,
              test_keyframe_args,
-             test_replay_duration_fallback,
              test_closed_segments,
              test_audio_args, test_pcm_tail, test_audio_cut_ranges,
              test_pcm_tail_cuts]

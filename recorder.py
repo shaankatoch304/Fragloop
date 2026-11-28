@@ -303,6 +303,9 @@ _wav = None
 _audio_ok = False
 _audio_from_buffer = False
 _manual_audio_keep = False     # keep buffer PCM until a manual clip is muxed
+_manual_video_keep = False     # keep buffer segments until a manual clip is muxed
+_manual_segments = None        # segments that existed before the manual clip
+_manual_first = None           # newest closed segment at start (pre-roll)
 _audio_ready = threading.Event()
 _audio_stop = threading.Event()
 _audio_thread = None
@@ -974,11 +977,6 @@ def _probe_duration(path):
         return 0.0
 
 
-def _replay_duration(probed, segment_count):
-    """A failed probe must not mute the replay; closed segments are 2 s each."""
-    return probed if probed > 1 else segment_count * SEGMENT_SECONDS
-
-
 def _closed_segments():
     """Segments with data, oldest first; a restart can leave an empty one."""
     segs = []
@@ -988,6 +986,16 @@ def _closed_segments():
                 segs.append(p)
         except OSError:
             pass
+    return segs
+
+
+def _clip_segments(segs, before, first):
+    """Buffer segments that belong to a manual clip, oldest first."""
+    segs = [p for p in segs if p not in before]
+    # The segment that was open at start is included above; add the one
+    # before it so the clip does not lose its first frames to the boundary.
+    if first and first.exists() and first not in segs:
+        segs.insert(0, first)
     return segs
 
 
@@ -1006,6 +1014,9 @@ def _prune_buffer():
             # A manual clip can run past the ~1 h audio window; deleting a
             # chunk it still needs makes the clip start with silence.
             if _manual_audio_keep and pat in ("aud_*.pcm", "mic_*.pcm"):
+                continue
+            # A clip recorded from the buffer needs every segment it covers.
+            if _manual_video_keep and pat == "buf_*.mkv":
                 continue
             files = sorted(BUFFER_DIR.glob(pat))
             if keep:
@@ -1033,9 +1044,8 @@ def _prune_buffer():
         per_min = (_video_bitrate() + 0.192) * 0.009375  # GB/min
         reserve = max(8, 2 + _replay_seconds() / 60 * per_min) * 2**30
         if shutil.disk_usage(BUFFER_DIR).free < reserve:
-            _log("replay buffer stopped: low disk space")
-            _notify("Replay buffer stopped: low disk space")
-            _buffer_stop_all()
+            _buffer_fail("replay buffer stopped: low disk space",
+                         "Replay buffer stopped: low disk space")
     except OSError:
         pass
 
@@ -1045,6 +1055,10 @@ def _buffer_fail(log_message, user_message):
     _log(log_message)
     _notify(user_message)
     _buffer_stop_all()
+    # A clip that was living off the buffer has no video source left; save
+    # what it has instead of leaving the tray red with nothing recording.
+    if _recording and _manual_segments is not None:
+        _toggle()
 
 
 def _bitrate_settled(current, wait=1.5):
@@ -1226,12 +1240,91 @@ def _concat_line(path):
     return "file '" + path.as_posix().replace("'", "'\\''") + "'"
 
 
+def _concat_lines(chosen, listfile):
+    # Every closed segment holds exactly SEGMENT_SECONDS of CFR video.
+    # File ctimes drift by tens of ms, and using those deltas as the
+    # concat durations crams boundary frames onto the same timestamp
+    # (visible judder every 2 s), so declare the exact segment length.
+    lines = []
+    for p in chosen:
+        lines += [_concat_line(p), f"duration {SEGMENT_SECONDS:.6f}"]
+    listfile.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _concat_only(chosen, listfile, out):
+    """Copy buffer segments into one Matroska, without audio."""
+    try:
+        _concat_lines(chosen, listfile)
+        r = subprocess.run(
+            [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
+             "-f", "concat", "-safe", "0", "-i", str(listfile),
+             "-c", "copy", str(out)],
+            creationflags=subprocess.CREATE_NO_WINDOW, timeout=CONCAT_TIMEOUT)
+        ok = (r.returncode == 0 and out.exists()
+              and out.stat().st_size > 0)
+        if not ok:
+            out.unlink(missing_ok=True)
+        return ok
+    except (OSError, subprocess.TimeoutExpired):
+        try:
+            out.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
+def _mux_buffer_segments(chosen, listfile, part):
+    """Mux buffer segments and their audio straight into `part`.
+
+    Every closed segment is exactly SEGMENT_SECONDS of CFR video, so the
+    segment count gives the duration without probing or making a second
+    full-size video copy. Returns the duration, or 0 on failure.
+    """
+    parts = list(chosen)
+    while parts:
+        dur = len(parts) * SEGMENT_SECONDS
+        cuts = tuple(_buffer_cuts)
+        # The segment mtime trails its last frame by the encoder queue.
+        # Add that lag back or the audio plays early.
+        end_time = parts[-1].stat().st_mtime + REPLAY_MTIME_LAG
+        wav = _buffer_audio_tail(dur, end_time, cuts=cuts)
+        mic = _mic_tail(dur, end_time, cuts=cuts)
+        try:
+            _concat_lines(parts, listfile)
+            cmd = [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
+                   "-f", "concat", "-safe", "0", "-i", str(listfile)]
+            ain, amap = _audio_args(wav, mic)
+            cmd += ain + amap
+            if ain:
+                cmd += ["-c:a", "aac", "-b:a", "192k", "-ac", "2",
+                        "-shortest"]
+            cmd += ["-c:v", "copy", "-tag:v", "hvc1",
+                    "-fps_mode", "passthrough", "-movflags", "+faststart",
+                    str(part)]
+            r = subprocess.run(cmd, creationflags=subprocess.CREATE_NO_WINDOW,
+                               timeout=MUX_TIMEOUT)
+            if r.returncode == 0:
+                return dur
+        finally:
+            for p in (wav, mic):
+                try:
+                    if p:
+                        p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        if len(parts) == 1:
+            break
+        # The newest segment may still be in flight; retry without it.
+        parts = parts[:-1]
+    return 0
+
+
 def _save_replay():
     if not _save_lock.acquire(blocking=False):
         _log("replay save skipped: already running")
         _notify("A replay save is already running")
         return
-    tmp = listfile = wav = mic = part = None
+    listfile = part = None
     try:
         if _quitting:
             return
@@ -1277,67 +1370,22 @@ def _save_replay():
             part.touch()  # show the "Saving…" row before the concat/mux
         except OSError:
             pass  # the mux will report the real failure
-        tmp = BUFFER_DIR / f"save_{stamp}.mkv"
         listfile = BUFFER_DIR / f"list_{stamp}.txt"
-
-        def concat(parts):
-            # Every closed segment holds exactly SEGMENT_SECONDS of CFR video.
-            # File ctimes drift by tens of ms, and using those deltas as the
-            # concat durations crams boundary frames onto the same timestamp
-            # (visible judder every 2 s), so declare the exact segment length.
-            lines = []
-            for p in parts:
-                lines += [_concat_line(p),
-                          f"duration {SEGMENT_SECONDS:.6f}"]
-            listfile.write_text("\n".join(lines), encoding="utf-8")
-            return subprocess.run(
-                [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
-                 "-f", "concat", "-safe", "0", "-i", str(listfile),
-                 "-c", "copy", str(tmp)],
-                creationflags=subprocess.CREATE_NO_WINDOW, timeout=CONCAT_TIMEOUT)
-
         _notify("Saving last minutes...")
-        r = concat(chosen)
-        if r.returncode != 0 and len(chosen) > 1:
-            # newest segment is still being written; retry without it
-            chosen = chosen[:-1]
-            r = concat(chosen)
-        if r.returncode != 0 or not tmp.exists():
-            _log("replay save: concat failed")
-            _notify("Replay save failed - see recorder.log")
-            return
-        dur = _replay_duration(_probe_duration(tmp), len(chosen))
-        _log(f"replay save: concat {dur:.1f}s")
-        cuts = tuple(_buffer_cuts)
-        # The segment mtime trails its last frame by the encoder queue.
-        # Add that lag back or replay audio plays early.
-        wav = _buffer_audio_tail(dur, chosen[-1].stat().st_mtime
-                                 + REPLAY_MTIME_LAG, cuts=cuts)
-        mic = _mic_tail(dur, chosen[-1].stat().st_mtime
-                        + REPLAY_MTIME_LAG, cuts=cuts)
-        cmd = [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
-               "-i", str(tmp)]
-        ain, amap = _audio_args(wav, mic)
-        cmd += ain + amap
-        if ain:
-            cmd += ["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-shortest"]
-        cmd += ["-c:v", "copy", "-tag:v", "hvc1", "-fps_mode", "passthrough",
-                "-movflags", "+faststart", str(part)]
-        r = subprocess.run(cmd, creationflags=subprocess.CREATE_NO_WINDOW,
-                           timeout=MUX_TIMEOUT)
-        if r.returncode == 0:
+        dur = _mux_buffer_segments(chosen, listfile, part)
+        if dur:
             os.replace(part, out)
             _log(f"replay saved: {out.name} ({dur:.0f}s)")
             _notify(f"Saved {out.name}")
         else:
-            _log("replay save: mux failed")
+            _log("replay save failed: concat or mux")
             _notify("Replay save failed - see recorder.log")
     except Exception as e:
         _log(f"replay save failed: {e!r}")
         _notify("Replay save failed - see recorder.log")
     finally:
         try:
-            for p in (tmp, listfile, wav, mic, part):
+            for p in (listfile, part):
                 if p:
                     p.unlink(missing_ok=True)
         finally:
@@ -1435,20 +1483,18 @@ def _start():
     global _proc, _recording, _final, _video, _wav, _audio_thread
     global _audio_ok, _audio_from_buffer, _mic_from_buffer, _mic_manual
     global _mic_thread, _video_started, _manual_audio_keep
+    global _manual_video_keep, _manual_segments, _manual_first
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    encoder = _encoder()
-    fps = _capture_fps(encoder)
-    mbps = _video_bitrate()
     BUFFER_DIR.mkdir(parents=True, exist_ok=True)
     if not _has_room(RECORD_DIR, RECORD_MIN_FREE):
         _log("recording not started: low disk space")
         _notify("Not enough disk space to start recording")
         return
     _final = _recording_path(stamp)
-    # Keep in-progress files out of the library folders: Studio would
-    # otherwise show a growing clip and rebuild its thumbnail every 2 s.
-    _video = BUFFER_DIR / f"{stamp}.video.mkv"
     _wav = BUFFER_DIR / f"{stamp}.wav"
+    _manual_video_keep = False
+    _manual_segments = None
+    _manual_first = None
     # Windows rejects a second loopback capture, so reuse the buffer's audio
     _audio_from_buffer = bool(_buffer_on and _buf_audio_thread
                               and _buf_audio_thread.is_alive())
@@ -1466,6 +1512,30 @@ def _start():
         _mic_thread.start()
         _mic_ready.wait(2)
     _audio_ok = _audio_from_buffer or mic_on
+    segs = _closed_segments() if _audio_from_buffer else []
+    if segs:
+        # Reuse the buffer's encoder. A second 240 fps 10-bit HEVC encode
+        # beside the buffer is what made clips and the game choppy.
+        _manual_video_keep = True
+        _manual_segments = set(segs)
+        _manual_first = segs[-1]  # up to one segment of pre-roll
+        _proc = None
+        _video = None
+        _video_started = time.time()
+        _recording = True
+        _log(f"recording started from buffer: {_final.name}")
+        if _icon:
+            _icon.icon = _icon_image("red")
+            _icon.title = f"Recording - {_final.name}"
+        _notify(f"Recording -> {_final.name}"
+                + ("" if _audio_ok else " (NO AUDIO)"))
+        return
+    encoder = _encoder()
+    fps = _capture_fps(encoder)
+    mbps = _video_bitrate()
+    # Keep in-progress files out of the library folders: Studio would
+    # otherwise show a growing clip and rebuild its thumbnail every 2 s.
+    _video = BUFFER_DIR / f"{stamp}.video.mkv"
     _audio_ready.clear()
     _audio_stop.clear()
     if not _audio_from_buffer:
@@ -1522,9 +1592,54 @@ def _manual_end_time(video, dur, started):
     return video.stat().st_mtime + MANUAL_START_LAG
 
 
+def _save_buffer_recording():
+    """Save a manual clip from the buffer's already-encoded segments."""
+    # The newest segment is still open. Wait for its 2 s rotation so the
+    # clip reaches the stop press instead of ending a segment early.
+    before = len(_closed_segments())
+    deadline = time.monotonic() + SEGMENT_SECONDS + 2
+    while time.monotonic() < deadline and len(_closed_segments()) <= before:
+        time.sleep(0.1)
+    segs = _closed_segments()
+    if len(segs) > before:
+        segs = segs[:-1]  # the rotation left a new segment open
+    chosen = _clip_segments(segs, _manual_segments, _manual_first)
+    if not chosen:
+        _log("recording save skipped: no buffer segments")
+        _notify("Nothing recorded - see recorder.log")
+        return
+    _log(f"recording save: {len(chosen)} segments, newest {chosen[-1].name}")
+    part = _final.with_name(_final.stem + ".part.mp4")
+    try:
+        part.touch()  # show the "Saving…" row before the concat/mux
+    except OSError:
+        pass  # the mux will report the real failure
+    listfile = BUFFER_DIR / f"list_{_final.stem}.txt"
+    try:
+        dur = _mux_buffer_segments(chosen, listfile, part)
+        if dur:
+            os.replace(part, _final)
+            _log(f"recording saved: {_final.name} ({dur:.0f}s)")
+            _notify(f"Saved {_final.name}")
+        elif _concat_only(chosen, listfile, _final.with_suffix(".mkv")):
+            # Keep an hour of video even when the audio mux fails.
+            _log(f"recording mux failed; kept {_final.stem}.mkv")
+            _notify("Saved as .mkv (mux failed)")
+        else:
+            _log("recording save failed: concat failed")
+            _notify("Recording save failed - see recorder.log")
+    finally:
+        for p in (listfile, part):
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def _stop():
     global _proc, _recording, _wav, _audio_ok, _mic_manual, _mic_from_buffer
-    global _manual_audio_keep
+    global _manual_audio_keep, _manual_video_keep
+    global _manual_segments, _manual_first
     p, _proc, _recording = _proc, None, False
     _audio_stop.set()
     if _audio_thread:
@@ -1547,6 +1662,15 @@ def _stop():
     if _icon:
         _icon.icon = _icon_image("gray")
         _icon.title = "Fragloop - Alt+G"
+    if _manual_segments is not None:
+        try:
+            _save_buffer_recording()
+        finally:
+            _manual_segments = None
+            _manual_first = None
+            _manual_video_keep = False
+            _manual_audio_keep = False
+        return
     if not (_video and _video.exists() and _video.stat().st_size):
         _manual_audio_keep = False
         _notify("Nothing recorded - see recorder.log")

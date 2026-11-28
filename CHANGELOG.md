@@ -20,6 +20,10 @@
 - A manual clip's audio stays in sync when ffmpeg takes seconds to close a long
   file; the tail is anchored to the first frame plus the clip duration instead
   of the file's close time.
+- Manual recordings no longer start a second 240 fps 10-bit HEVC encoder while
+  the replay buffer is on. The clip is cut from the buffer's own segments, so
+  the game and the clip stay smooth; the segments it needs are kept until the
+  clip is saved.
 - Fragloop now runs on AMD and Intel GPUs: it picks the first working encoder
   from `hevc_nvenc`, `hevc_amf`, `hevc_qsv`, then software `libx265`, keeping
   10-bit HEVC and the configured bitrate on every path. Software HEVC is capped
