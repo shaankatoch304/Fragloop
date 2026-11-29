@@ -905,9 +905,15 @@ def test_trim(root):
     check(studio.format_time(62.5) == "1:02.500", "minute time format")
     check(studio.format_time(3723.5) == "1:02:03.500", "hour time format")
     check(studio.format_time(62.5, False) == "1:02", "clock format")
+    check(studio.format_ruler(0) == "00:00:00", "ruler zero format")
+    check(studio.format_ruler(3723) == "01:02:03", "ruler hour format")
 
     timeline = studio.TrimTimeline(120.0)
     timeline.resize(1000, 132)
+    video, audio = timeline.track_rects()
+    check(video.height() == 96 and audio.height() == 34,
+          f"track heights {video.height()} {audio.height()}")
+    check(audio.top() > video.bottom(), "audio lane overlaps the video lane")
     check(timeline.time_at(0) == 0.0 and timeline.time_at(999) == 120.0,
           "timeline does not span the clip")
     check(abs(timeline.x_at(60.0) - 499.5) < 0.01, "timeline x mapping")
@@ -1021,6 +1027,37 @@ def test_trim(root):
     check(timeline.start == 0.0 and timeline.end == 120.0,
           "ruler scrub changed the trim")
 
+    # The Filmora look: the clip is painted only inside the kept range, the
+    # audio lane is blue, and the playhead is orange.
+    timeline.resize(400, 190)
+    timeline.set_range(10.0, 20.0)
+    timeline.set_playhead(15.0)
+    timeline.set_zoom(0.0)
+    frame = QImage(40, 24, QImage.Format_RGB32)
+    frame.fill(0x336699)
+    timeline.set_frames([frame] * studio.STRIP_FRAMES)
+    video, audio = timeline.track_rects()
+    shot = timeline.grab().toImage()
+    inside = shot.pixelColor(round(timeline.x_at(12.5)),
+                             round(video.center().y()))
+    check(inside.blue() > inside.red() + 20,
+          f"video clip missing inside range: {inside.name()}")
+    outside = shot.pixelColor(round(timeline.x_at(30.0)),
+                              round(video.center().y()))
+    check(max(outside.red(), outside.green(), outside.blue()) < 70,
+          f"video clip painted outside range: {outside.name()}")
+    audio_in = shot.pixelColor(round(timeline.x_at(12.5)),
+                               round(audio.center().y()))
+    check(audio_in.blue() > audio_in.red() + 20,
+          f"audio lane missing inside range: {audio_in.name()}")
+    audio_out = shot.pixelColor(round(timeline.x_at(30.0)),
+                                round(audio.center().y()))
+    check(max(audio_out.red(), audio_out.green(), audio_out.blue()) < 70,
+          f"audio lane painted outside range: {audio_out.name()}")
+    playhead = shot.pixelColor(round(timeline.x_at(15.0)), 3)
+    check(playhead.red() > 180 and playhead.green() < 150,
+          f"playhead not orange: {playhead.name()}")
+
     seek = studio.SeekBar(120.0)
     seek.resize(400, 24)
     hits = []
@@ -1102,8 +1139,14 @@ def test_trim(root):
         split = studio.TrimDialog(clip, 120.0)
         split.show()
         app.processEvents()
+        check(split.windowTitle().endswith("clip.mkv"),
+              f"trim title {split.windowTitle()!r}")
+        check(not split.delete_btn.isEnabled(),
+              "Delete was enabled without a split")
         split.timeline.set_playhead(30.0)
         split.split_here()
+        check(split.delete_btn.isEnabled(),
+              "Delete stayed disabled after a split")
         check(split.timeline.split_at == 30.0, "dialog split point missing")
         check(split.timeline.start == 30.0 and split.timeline.end == 120.0,
               "dialog split did not keep the right part")
@@ -1172,6 +1215,8 @@ def test_trim(root):
               and split.timeline.start == 30.0
               and split.timeline.end == 120.0,
               "Delete did not commit the kept side")
+        check(not split.delete_btn.isEnabled(),
+              "Delete stayed enabled after committing the side")
         split.undo_edit()
         check(split.timeline.split_at == 30.0
               and split.timeline.start == 30.0,

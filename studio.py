@@ -21,7 +21,7 @@ from PySide6.QtCore import (QByteArray, QEasingCurve, QEvent,
                             QVariantAnimation)
 from PySide6.QtGui import (QColor, QCursor, QIcon, QImage, QImageReader,
                            QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
-                           QShortcut)
+                           QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
                                QFrame, QGraphicsOpacityEffect, QHBoxLayout,
                                QLabel, QListWidget, QListWidgetItem,
@@ -224,67 +224,72 @@ QMenu {
 }
 QMenu::item { padding: 6px 18px 6px 12px; border-radius: 6px; }
 QMenu::item:selected { background: #1a1f29; color: #ffffff; }
-QDialog#trimDialog { background: #0b0d11; }
+QDialog#trimDialog { background: #1c1c1c; }
+QFrame#trimPlayer {
+    background: #1c1c1c; border: none;
+    border-bottom: 1px solid #2b2b2b;
+}
+QFrame#trimBar {
+    background: #252525; border: none;
+    border-bottom: 1px solid #333333;
+}
+QFrame#trimSep { background: #3a3a3a; border: none; }
 QLabel#trimClock {
-    color: #e6e9f0; font-family: "Consolas"; font-size: 12px;
-    font-weight: 600;
+    color: #c8c8c8; font-family: "Consolas"; font-size: 11px;
 }
 QPushButton#playBtn {
-    color: #0b0d11; background: #e6e9f0; border: none;
-    border-radius: 17px; font-size: 13px; padding-bottom: 2px;
+    color: #f0f0f0; background: #2a2a2a; border: 1px solid #3a3a3a;
+    border-radius: 4px; font-size: 11px; padding-bottom: 1px;
 }
-QPushButton#playBtn:hover { background: #ffffff; }
+QPushButton#playBtn:hover { background: #333333; color: #ffffff; }
 QPushButton#trimGo {
-    color: #ffffff; background: #7c3aed; border: none;
-    border-radius: 10px; padding: 6px 18px;
+    color: #ffffff; background: #2f80ed; border: none;
+    border-radius: 4px; padding: 0 20px;
+    font-family: "Segoe UI"; font-size: 12px; font-weight: 600;
+}
+QPushButton#trimGo:hover { background: #3d8bf2; }
+QPushButton#trimCancel {
+    color: #d0d0d0; background: #2a2a2a; border: 1px solid #3a3a3a;
+    border-radius: 4px; padding: 0 18px;
     font-family: "Segoe UI"; font-size: 12px;
 }
-QPushButton#trimGo:hover { background: #8b5cf6; }
-QPushButton#trimMark {
-    color: #d8c7ff; background: #191231; border: 1px solid #4c2f8f;
-    border-radius: 10px; padding: 6px 14px;
-    font-family: "Segoe UI"; font-size: 11px; font-weight: 600;
-}
-QPushButton#trimMark:hover { background: #241842; border-color: #6d43c4; }
+QPushButton#trimCancel:hover { background: #333333; color: #ffffff; }
 QPushButton#trimTool {
-    color: #c3cad8; background: #14181f; border: 1px solid #222835;
-    border-radius: 8px; font-family: "Segoe UI"; font-size: 14px;
+    color: #d8d8d8; background: transparent; border: none;
+    border-radius: 4px; font-family: "Segoe UI Symbol"; font-size: 15px;
     padding: 0px;
 }
-QPushButton#trimTool:hover { background: #1a1f29; border-color: #2b3342; color: #ffffff; }
-QPushButton#trimTool:disabled { color: #4f586b; background: #101319; }
+QPushButton#trimTool:hover { background: #333333; color: #ffffff; }
+QPushButton#trimTool:pressed { background: #3d3d3d; }
+QPushButton#trimTool:disabled { color: #555555; }
+QPushButton#trimSplit {
+    color: #d8d8d8; background: transparent; border: none;
+    border-radius: 4px; padding: 0 10px;
+    font-family: "Segoe UI"; font-size: 11px;
+}
+QPushButton#trimSplit:hover { background: #333333; color: #ffffff; }
 QPushButton#trimFit {
-    color: #c3cad8; background: #14181f; border: 1px solid #222835;
-    border-radius: 8px; padding: 3px 10px;
-    font-family: "Segoe UI"; font-size: 10px; font-weight: 600;
+    color: #b0b0b0; background: transparent; border: none;
+    border-radius: 4px; padding: 0 6px;
+    font-family: "Segoe UI"; font-size: 10px;
 }
-QPushButton#trimFit:hover { background: #1a1f29; border-color: #2b3342; color: #ffffff; }
-QLabel#trimZoomLabel {
-    color: #7d8698; font-family: "Segoe UI"; font-size: 10px;
-    font-weight: 600;
-}
+QPushButton#trimFit:hover { background: #333333; color: #ffffff; }
 QSlider#trimZoom::groove:horizontal {
-    height: 4px; background: #2b3342; border-radius: 2px;
+    height: 3px; background: #3a3a3a; border-radius: 1px;
 }
-QSlider#trimZoom::sub-page:horizontal { background: #8b5cf6; border-radius: 2px; }
+QSlider#trimZoom::sub-page:horizontal { background: #3a3a3a; }
 QSlider#trimZoom::handle:horizontal {
-    background: #e6e9f0; width: 12px; margin: -5px 0; border-radius: 6px;
+    background: #e8e8e8; width: 9px; margin: -4px 0; border-radius: 4px;
 }
 QSlider#trimZoom::handle:horizontal:hover { background: #ffffff; }
-QLabel#trimIn, QLabel#trimOut, QLabel#trimDur {
-    border-radius: 8px; padding: 4px 10px;
-    font-family: "Consolas"; font-size: 11px; font-weight: 600;
-}
-QLabel#trimIn {
-    color: #7ef0b0; background: rgba(52, 211, 153, 0.08);
-    border: 1px solid rgba(52, 211, 153, 0.25);
-}
-QLabel#trimOut {
-    color: #ffd166; background: rgba(255, 209, 102, 0.07);
-    border: 1px solid rgba(255, 209, 102, 0.22);
+QLabel#trimIn, QLabel#trimOut {
+    color: #8ab4f8; font-family: "Consolas"; font-size: 11px;
 }
 QLabel#trimDur {
-    color: #c3cad8; background: #14181f; border: 1px solid #222835;
+    color: #c8c8c8; font-family: "Consolas"; font-size: 11px;
+}
+QLabel#trimHint {
+    color: #7a7a7a; font-family: "Segoe UI"; font-size: 10px;
 }
 """
 
@@ -341,6 +346,14 @@ def format_time(seconds, precise=True):
     if precise:
         return f"{head}:{secs:02d}.{millis:03d}"
     return f"{head}:{secs:02d}"
+
+
+def format_ruler(seconds):
+    """Filmora-style `HH:MM:SS` labels; the trim itself stays second-based."""
+    total = int(round(max(0.0, float(seconds))))
+    hours, rem = divmod(total, 3600)
+    minutes, secs = divmod(rem, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
 
 
 def trim_path(path):
@@ -1601,7 +1614,7 @@ class _PreviewLoader(QObject):
 
 
 class PreviewCanvas(QWidget):
-    """The frame with the purple selection frame used by the editor."""
+    """The player image on black, with no editing chrome."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1624,16 +1637,6 @@ class PreviewCanvas(QWidget):
                         (self.height() - scaled.height()) / 2,
                         scaled.width(), scaled.height())
         p.drawImage(target, scaled)
-        p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor("#a06cff"), 1))
-        p.drawRect(target.adjusted(0.5, 0.5, -0.5, -0.5))
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#ffffff"))
-        for x, y in ((target.left(), target.top()),
-                     (target.right(), target.top()),
-                     (target.left(), target.bottom()),
-                     (target.right(), target.bottom())):
-            p.drawRect(QRectF(x - 3, y - 3, 6, 6))
 
 
 class _Player(QObject):
@@ -1783,15 +1786,18 @@ class SeekBar(QWidget):
         cy = h / 2
         left, right = 8.0, max(9.0, w - 8.0)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#2b3342"))
+        p.setBrush(QColor("#333333"))
         p.drawRoundedRect(QRectF(left, cy - 2, right - left, 4), 2, 2)
         if self.end > self.start:
-            p.setBrush(QColor(160, 108, 255, 80))
+            p.setBrush(QColor(61, 154, 232, 65))
             p.drawRoundedRect(QRectF(self._x(self.start), cy - 2,
                                      max(2.0, self._x(self.end)
                                          - self._x(self.start)), 4), 2, 2)
+        p.setBrush(QColor("#3d9ae8"))
+        p.drawRoundedRect(QRectF(left, cy - 1,
+                                 max(0.0, self._x(self.value) - left), 2), 1, 1)
         p.setBrush(QColor("#ffffff" if (self._hover or self._drag)
-                          else "#e6e9f0"))
+                          else "#e8e8e8"))
         radius = 6.0 if (self._hover or self._drag) else 5.0
         p.drawEllipse(QPointF(self._x(self.value), cy), radius, radius)
 
@@ -1831,10 +1837,11 @@ class TrimTimeline(QWidget):
     seeked = Signal(float)
     edit_started = Signal()
     zoom_changed = Signal(float)
-    RULER_TOP = 4
-    RULER_H = 22
-    STRIP_TOP = 30
-    HEADER_H = 20
+    RULER_TOP = 0
+    RULER_H = 26
+    TRACK_TOP = 28
+    TRACK_GAP = 4
+    TRACK_BOTTOM_PAD = 4
 
     def __init__(self, total, parent=None):
         super().__init__(parent)
@@ -1852,7 +1859,7 @@ class TrimTimeline(QWidget):
         self.split_at = None
         self.split_base = None
         self.keep_side = None
-        self.setMinimumHeight(168)
+        self.setMinimumHeight(190)
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Drag a clip edge to trim; drag it back out to restore; "
@@ -2037,7 +2044,7 @@ class TrimTimeline(QWidget):
         if self.total <= 0 or self.width() <= 1:
             return []
         span = self.view_span()
-        target = span / max(1.0, self.width() / 90.0)
+        target = span / max(1.0, self.width() / 60.0)
         step = 7200.0
         for candidate in (0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120,
                           300, 600, 900, 1800, 3600, 7200):
@@ -2052,6 +2059,23 @@ class TrimTimeline(QWidget):
             ticks.append((t, step))
             t += step
         return ticks
+
+    def _base_range(self):
+        """The range the clips occupy: both halves while a split is pending."""
+        if self.split_at is not None and self.split_base is not None:
+            return self.split_base
+        return self.start, self.end
+
+    def track_rects(self):
+        """The video and audio lanes, in widget coordinates."""
+        top = self.TRACK_TOP
+        avail = max(1, self.height() - top - self.TRACK_BOTTOM_PAD)
+        gap = self.TRACK_GAP
+        video_h = min(96, max(36, round((avail - gap) * 0.66)))
+        audio_h = min(34, max(16, avail - video_h - gap))
+        video = QRectF(0, top, max(1, self.width()), video_h)
+        audio = QRectF(0, video.bottom() + gap, max(1, self.width()), audio_h)
+        return video, audio
 
     def _tooltip_lines(self):
         if self._drag == "start":
@@ -2070,143 +2094,146 @@ class TrimTimeline(QWidget):
         font.setFamily("Segoe UI")
         font.setPointSizeF(8.5)
         p.setFont(font)
+        p.fillRect(self.rect(), QColor("#1c1c1c"))
         if self.total <= 0 or w <= 1:
             return
         pps = self.pps()
+        if pps <= 0:
+            return
 
         ruler = QRectF(0, self.RULER_TOP, w, self.RULER_H)
-        p.setPen(QPen(QColor("#232a36"), 1))
-        p.setBrush(QColor("#11151c"))
-        p.drawRoundedRect(ruler.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
-
-        ruler_path = QPainterPath()
-        ruler_path.addRoundedRect(ruler, 7, 7)
+        p.fillRect(ruler, QColor("#181818"))
+        p.setPen(QPen(QColor("#2c2c2c"), 1))
+        p.drawLine(QPointF(0, ruler.bottom()), QPointF(w, ruler.bottom()))
         p.save()
-        p.setClipPath(ruler_path)
+        p.setClipRect(ruler)
         for t, step in self._ticks():
             x = self.x_at(t)
-            p.setPen(QColor("#39404f"))
-            p.drawLine(QPointF(x, ruler.bottom() - 6),
+            p.setPen(QColor("#4a4a4a"))
+            p.drawLine(QPointF(x, ruler.bottom() - 8),
                        QPointF(x, ruler.bottom() - 1))
-            if step >= 1 and x + 52 < w:
-                p.setPen(QColor("#8f98aa"))
-                p.drawText(QRectF(x + 5, ruler.top(), 78, ruler.height()),
-                           Qt.AlignLeft | Qt.AlignVCenter,
-                           format_time(t, False))
-            elif step < 1 and x + 70 < w:
-                p.setPen(QColor("#8f98aa"))
-                p.drawText(QRectF(x + 5, ruler.top(), 90, ruler.height()),
-                           Qt.AlignLeft | Qt.AlignVCenter,
-                           format_time(t, True))
+            if x + 60 < w:
+                p.setPen(QColor("#8a8a8a"))
+                label = (format_ruler(t) if step >= 1
+                         else format_time(t, True))
+                p.drawText(QRectF(x + 4, ruler.top() + 2, 100, 15),
+                           Qt.AlignLeft | Qt.AlignVCenter, label)
             minor = step / 5.0
             if minor * pps >= 7:
                 for k in range(1, 5):
                     mx = self.x_at(t + minor * k)
-                    p.setPen(QColor("#2b3342"))
-                    p.drawLine(QPointF(mx, ruler.bottom() - 3),
+                    p.setPen(QColor("#333333"))
+                    p.drawLine(QPointF(mx, ruler.bottom() - 4),
                                QPointF(mx, ruler.bottom() - 1))
         p.restore()
 
-        strip = QRectF(0, self.STRIP_TOP, w, max(1.0, h - self.STRIP_TOP - 2))
+        video, audio = self.track_rects()
+        for lane in (video, audio):
+            p.setPen(QPen(QColor("#2d2d2d"), 1))
+            p.setBrush(QColor("#222222"))
+            p.drawRect(lane.adjusted(0.5, 0.5, -0.5, -0.5))
+
+        base_start, base_end = self._base_range()
+        x0 = self.x_at(base_start)
+        x1 = self.x_at(base_end)
+        if x1 - x0 < 1:
+            x1 = x0 + 1
+        clip_rect = QRectF(x0, video.top(), x1 - x0, video.height())
         clip = QPainterPath()
-        clip.addRoundedRect(strip, 8, 8)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#14181f"))
-        p.drawPath(clip)
+        clip.addRoundedRect(clip_rect, 2, 2)
 
-        film = QRectF(strip.left(), strip.top() + self.HEADER_H,
-                      strip.width(), max(1.0, strip.height() - self.HEADER_H))
-        x_start = self.x_at(self.start)
-        x_end = self.x_at(self.end)
-
+        p.save()
+        p.setClipPath(clip)
+        p.fillRect(clip_rect, QColor("#0d0d0d"))
         if self.frames:
-            p.save()
-            p.setClipPath(clip)
             n = len(self.frames)
             for i, image in enumerate(self.frames):
                 t0 = self.total * i / n
                 t1 = self.total * (i + 1) / n
-                x0 = self.x_at(t0)
-                x1 = self.x_at(t1)
-                if x1 <= 0 or x0 >= w or x1 <= x0:
+                fx0 = self.x_at(t0)
+                fx1 = self.x_at(t1)
+                if fx1 <= x0 or fx0 >= x1 or fx1 <= fx0:
                     continue
-                vx0 = max(0.0, x0)
-                vx1 = min(float(w), x1)
+                vx0 = max(x0, fx0)
+                vx1 = min(x1, fx1)
                 if vx1 - vx0 < 0.5:
                     continue
-                sx0 = (vx0 - x0) / (x1 - x0) * image.width()
-                sx1 = (vx1 - x0) / (x1 - x0) * image.width()
-                p.drawImage(QRectF(vx0, film.top(), vx1 - vx0, film.height()),
-                            image,
+                sx0 = (vx0 - fx0) / (fx1 - fx0) * image.width()
+                sx1 = (vx1 - fx0) / (fx1 - fx0) * image.width()
+                p.drawImage(QRectF(vx0, video.top(), vx1 - vx0,
+                                   video.height()), image,
                             QRectF(sx0, 0, max(1.0, sx1 - sx0),
                                    image.height()))
-            p.restore()
         else:
-            p.setPen(QColor("#4f586b"))
-            p.drawText(film, Qt.AlignCenter, "Loading preview…")
-
-        p.save()
-        p.setClipPath(clip)
-        if x_start > 0:
-            p.fillRect(QRectF(0, strip.top(), min(x_start, float(w)),
-                              strip.height()), QColor(0, 0, 0, 150))
-        if x_end < w:
-            p.fillRect(QRectF(max(0.0, x_end), strip.top(),
-                              w - max(0.0, x_end), strip.height()),
-                       QColor(0, 0, 0, 150))
+            p.setPen(QColor("#6a6a6a"))
+            p.drawText(clip_rect, Qt.AlignCenter, "Loading preview…")
         p.restore()
 
-        if x_end - x_start >= 4:
-            header = QRectF(max(0.0, x_start) + 1, strip.top() + 1,
-                            max(0.0, min(x_end, float(w))
-                                - max(0.0, x_start) - 2),
-                            self.HEADER_H - 1)
-            if header.width() > 20:
-                p.setPen(Qt.NoPen)
-                p.setBrush(QColor("#0e3b34"))
-                p.drawRoundedRect(header, 6, 6)
-                duration_w = 0
-                if header.width() > 140:
-                    duration_w = 58
-                    p.setPen(QColor("#8fe3d3"))
-                    p.drawText(header.adjusted(0, 0, -10, 0),
-                               Qt.AlignRight | Qt.AlignVCenter,
-                               f"{self.end - self.start:.1f} s")
-                text_w = header.width() - 18 - duration_w
-                p.setPen(QColor("#d9fff6"))
-                p.drawText(header.adjusted(10, 0, -8, 0),
-                           Qt.AlignLeft | Qt.AlignVCenter,
-                           p.fontMetrics().elidedText(
-                               self.title or "Clip", Qt.ElideMiddle,
-                               max(10, int(text_w))))
+        audio_rect = QRectF(x0, audio.top() + 2, x1 - x0,
+                            max(1.0, audio.height() - 4))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#1d4e80"))
+        p.drawRoundedRect(audio_rect, 2, 2)
+        p.setPen(QPen(QColor("#3d7db8"), 1))
+        p.drawLine(QPointF(audio_rect.left(), audio_rect.top() + 0.5),
+                   QPointF(audio_rect.right(), audio_rect.top() + 0.5))
+        p.setPen(QPen(QColor("#2d6aa3"), 1))
+        p.drawLine(QPointF(audio_rect.left() + 2, audio_rect.center().y()),
+                   QPointF(audio_rect.right() - 2, audio_rect.center().y()))
 
-        p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor("#2b3342"), 1))
-        p.drawRoundedRect(strip.adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
-        if x_end - x_start >= 4:
-            p.setPen(QPen(QColor("#e8fff9"), 2))
+        if self.split_at is not None and self.split_base is not None:
+            sx = self.x_at(self.split_at)
+            if self.keep_side == "right":
+                dim = QRectF(x0, video.top(), sx - x0,
+                             audio.bottom() - video.top())
+            else:
+                dim = QRectF(sx, video.top(), x1 - sx,
+                             audio.bottom() - video.top())
+            p.fillRect(dim, QColor(8, 8, 8, 165))
+            p.setPen(QPen(QColor("#f0f0f0"), 1))
+            p.drawLine(QPointF(sx, video.top()), QPointF(sx, audio.bottom()))
+
+        kept_x0 = max(x0, self.x_at(self.start))
+        kept_x1 = min(x1, self.x_at(self.end))
+        if self.title and kept_x1 - kept_x0 > 40:
+            p.save()
+            p.setClipRect(QRectF(kept_x0, video.top(), kept_x1 - kept_x0,
+                                 video.height()))
+            label = p.fontMetrics().elidedText(
+                self.title, Qt.ElideMiddle,
+                max(10, int(kept_x1 - kept_x0 - 14)))
+            box = QRectF(kept_x0 + 4, video.top() + 4,
+                         min(p.fontMetrics().horizontalAdvance(label) + 10,
+                             kept_x1 - kept_x0 - 8), 17)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(0, 0, 0, 150))
+            p.drawRoundedRect(box, 2, 2)
+            p.setPen(QColor("#e8e8e8"))
+            p.drawText(box.adjusted(5, 0, -4, 0),
+                       Qt.AlignLeft | Qt.AlignVCenter, label)
+            p.restore()
+
+        for lane in (video, audio):
+            p.setPen(QPen(QColor("#3d8bd9"), 1.5))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(QRectF(x_start, strip.top(),
-                                     x_end - x_start, strip.height())
-                              .adjusted(1, 1, -1, -1), 7, 7)
+            p.drawRoundedRect(QRectF(kept_x0, lane.top() + 0.5,
+                                     max(1.0, kept_x1 - kept_x0 - 1),
+                                     lane.height() - 1), 2, 2)
 
-        for x, side in ((x_start, "start"), (x_end, "end")):
-            if x < -14 or x > w + 14:
+        for x, side in ((self.x_at(self.start), "start"),
+                        (self.x_at(self.end), "end")):
+            if x < -8 or x > w + 8:
                 continue
             active = side == self._drag or side == self._hover
-            grip = QRectF(min(max(x - 5, 0), max(0, w - 10)),
-                          strip.top() + 2, 10, strip.height() - 4)
-            if active:
-                p.setPen(Qt.NoPen)
-                p.setBrush(QColor(232, 255, 249, 55))
-                p.drawRoundedRect(grip.adjusted(-3, -1, 3, 1), 6, 6)
-            p.setPen(QPen(QColor("#e8fff9" if active else "#b9e8dd"), 1))
-            p.setBrush(QColor("#e8fff9" if active else "#8fcdbf"))
-            p.drawRoundedRect(grip, 4, 4)
-            p.setPen(QColor("#0b0d11"))
-            for i in range(3):
-                cy = grip.center().y() + (i - 1) * 5
-                p.drawEllipse(QPointF(grip.center().x(), cy), 1.2, 1.2)
+            p.setPen(QPen(QColor(0, 0, 0, 170), 4 if active else 3))
+            p.drawLine(QPointF(x, video.top()), QPointF(x, audio.bottom()))
+            p.setPen(QPen(QColor("#ffffff"), 3 if active else 2))
+            p.drawLine(QPointF(x, video.top()), QPointF(x, audio.bottom()))
+            cy = audio.bottom() - 7
+            p.setPen(QPen(QColor("#101010"), 1))
+            p.setBrush(QColor("#ffffff"))
+            radius = 5.5 if active else 4.5
+            p.drawEllipse(QPointF(x, cy), radius, radius)
 
         if self._drag is None and self._hover in ("start", "end"):
             seconds = self.start if self._hover == "start" else self.end
@@ -2219,52 +2246,48 @@ class TrimTimeline(QWidget):
             elif bx + tw > w - 4:
                 bx = hx - tw - 8
             pill = QRectF(min(max(bx, 4), max(4, w - tw - 4)),
-                          strip.bottom() - 22, tw, 17)
+                          audio.bottom() - 21, tw, 17)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(11, 13, 17, 220))
-            p.drawRoundedRect(pill, 6, 6)
-            p.setPen(QColor("#e6e9f0"))
+            p.setBrush(QColor(25, 25, 25, 230))
+            p.drawRoundedRect(pill, 3, 3)
+            p.setPen(QColor("#e8e8e8"))
             p.drawText(pill, Qt.AlignCenter, text)
-
-        if self.split_at is not None:
-            sx = self.x_at(self.split_at)
-            if -2 <= sx <= w + 2:
-                p.setPen(QPen(QColor("#ffd166"), 2, Qt.DashLine))
-                p.drawLine(QPointF(sx, self.RULER_TOP), QPointF(sx, h - 2))
 
         px = self.x_at(self.playhead)
         if -8 <= px <= w + 8:
-            p.setPen(QPen(QColor("#ff5a76"), 2))
-            p.drawLine(QPointF(px, self.RULER_TOP), QPointF(px, h - 1))
+            p.setPen(QPen(QColor("#ff5a3c"), 1.5))
+            p.drawLine(QPointF(px, self.RULER_H - 10), QPointF(px, h - 2))
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#ff5a76"))
-            p.drawRoundedRect(QRectF(min(max(px - 6, 0), max(0, w - 12)),
-                                     self.RULER_TOP + 1, 12, 14), 4, 4)
+            p.setBrush(QColor("#ff5a3c"))
+            p.drawPolygon(QPolygonF([QPointF(px - 6, self.RULER_TOP),
+                                     QPointF(px + 6, self.RULER_TOP),
+                                     QPointF(px, self.RULER_TOP + 11)]))
 
         if self._drag in ("start", "end"):
             lines = self._tooltip_lines()
             width = max(p.fontMetrics().horizontalAdvance(line)
                         for line in lines) + 22
             height = 42
-            edge = x_start if self._drag == "start" else x_end
+            edge = self.x_at(self.start if self._drag == "start"
+                             else self.end)
             tx = edge + 14 if edge < w / 2 else edge - width - 14
             tx = max(6.0, min(tx, w - width - 6))
-            ty = min(strip.top() + self.HEADER_H + 10, h - height - 4)
+            ty = min(video.top() + 8, h - height - 4)
             box = QRectF(tx, ty, width, height)
-            p.setPen(QPen(QColor("#3a4354"), 1))
-            p.setBrush(QColor(11, 13, 17, 238))
-            p.drawRoundedRect(box, 7, 7)
-            p.setPen(QColor("#e6e9f0"))
+            p.setPen(QPen(QColor("#3d3d3d"), 1))
+            p.setBrush(QColor(37, 37, 37, 242))
+            p.drawRoundedRect(box, 4, 4)
+            p.setPen(QColor("#f0f0f0"))
             p.drawText(QRectF(box.left() + 11, box.top() + 4,
                               box.width() - 20, 16),
                        Qt.AlignLeft | Qt.AlignVCenter, lines[0])
-            p.setPen(QColor("#8f98aa"))
+            p.setPen(QColor("#9a9a9a"))
             p.drawText(QRectF(box.left() + 11, box.top() + 20,
                               box.width() - 20, 16),
                        Qt.AlignLeft | Qt.AlignVCenter, lines[1])
 
     def _edge_at(self, x, y):
-        if y < self.STRIP_TOP:
+        if y < self.TRACK_TOP:
             return None
         start_x = self.x_at(self.start)
         end_x = self.x_at(self.end)
@@ -2280,7 +2303,7 @@ class TrimTimeline(QWidget):
         if event.button() != Qt.LeftButton or self.total <= 0:
             return
         x = event.position().x()
-        on_strip = event.position().y() >= self.STRIP_TOP
+        on_strip = event.position().y() >= self.TRACK_TOP
         if on_strip and self.split_at is not None and self.split_base is not None:
             seconds = self.time_at(x)
             if (self.keep_side == "right"
@@ -2398,11 +2421,10 @@ class TrimDialog(QDialog):
     def __init__(self, path, total, parent=None):
         super().__init__(parent)
         self.setObjectName("trimDialog")
-        self.setWindowTitle("Trim clip")
         self.setWindowIcon(app_icon())
         self.setWindowModality(Qt.WindowModal)
-        self.resize(1000, 800)
-        self.setMinimumSize(840, 700)
+        self.resize(1100, 820)
+        self.setMinimumSize(900, 700)
         self.path = path
         self.total = max(float(total), 0.0)
         self.start_seconds = 0.0
@@ -2411,71 +2433,99 @@ class TrimDialog(QDialog):
         self._undo = []
         self._redo = []
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(22, 18, 22, 18)
-        lay.setSpacing(10)
+        self.setWindowTitle(f"Trim clip - {path.name}")
 
-        title = QLabel("Trim clip")
-        title.setObjectName("pageTitle")
-        lay.addWidget(title)
-        name = QLabel(path.name)
-        name.setObjectName("clipMeta")
-        name.setTextFormat(Qt.PlainText)
-        lay.addWidget(name)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
 
         self.preview = PreviewCanvas()
-        lay.addWidget(self.preview, 1)
+        lay.addWidget(self.preview, 3)
 
-        # Filmora keeps a slim scrub bar right under the player.
-        seek_row = QHBoxLayout()
-        seek_row.setSpacing(12)
-        self.seek = SeekBar(self.total)
-        self.seek.seeked.connect(self._seeked)
-        seek_row.addWidget(self.seek, 1)
-        self.clock = QLabel()
-        self.clock.setObjectName("trimClock")
-        seek_row.addWidget(self.clock)
-        lay.addLayout(seek_row)
-
-        controls = QHBoxLayout()
-        controls.setSpacing(10)
-        self.split = QPushButton("Split")
-        self.split.setObjectName("setOpen")
-        self.split.setToolTip("Split at the playhead, then click the part to keep")
-        self.split.clicked.connect(self.split_here)
-        controls.addWidget(self.split)
-        self.undo = QPushButton("↶")
-        self.undo.setObjectName("trimTool")
-        self.undo.setFixedSize(30, 30)
-        self.undo.setToolTip("Undo (Ctrl+Z)")
-        self.undo.clicked.connect(self.undo_edit)
-        controls.addWidget(self.undo)
-        self.redo = QPushButton("↷")
-        self.redo.setObjectName("trimTool")
-        self.redo.setFixedSize(30, 30)
-        self.redo.setToolTip("Redo (Ctrl+Shift+Z)")
-        self.redo.clicked.connect(self.redo_edit)
-        controls.addWidget(self.redo)
-        controls.addStretch(1)
+        player = QFrame()
+        player.setObjectName("trimPlayer")
+        player.setFixedHeight(40)
+        player_row = QHBoxLayout(player)
+        player_row.setContentsMargins(12, 6, 12, 6)
+        player_row.setSpacing(10)
         self.play = QPushButton("▶")
         self.play.setObjectName("playBtn")
-        self.play.setFixedSize(34, 34)
+        self.play.setFixedSize(28, 26)
         self.play.setCursor(Qt.PointingHandCursor)
-        self.play.setToolTip("Play the selected range")
+        self.play.setToolTip("Play the selected range (Space)")
         self.play.clicked.connect(self.toggle_play)
-        controls.addWidget(self.play)
-        controls.addStretch(1)
-        set_start = QPushButton("Set start here")
-        set_start.setObjectName("trimMark")
-        set_start.setToolTip("Start the clip at the playhead (I)")
-        set_start.clicked.connect(self.set_start_here)
-        set_end = QPushButton("Set end here")
-        set_end.setObjectName("trimMark")
-        set_end.setToolTip("End the clip at the playhead (O)")
-        set_end.clicked.connect(self.set_end_here)
-        controls.addWidget(set_start)
-        controls.addWidget(set_end)
-        lay.addLayout(controls)
+        player_row.addWidget(self.play)
+        self.seek = SeekBar(self.total)
+        self.seek.seeked.connect(self._seeked)
+        player_row.addWidget(self.seek, 1)
+        self.clock = QLabel()
+        self.clock.setObjectName("trimClock")
+        player_row.addWidget(self.clock)
+        lay.addWidget(player)
+
+        bar = QFrame()
+        bar.setObjectName("trimBar")
+        bar.setFixedHeight(40)
+        tools = QHBoxLayout(bar)
+        tools.setContentsMargins(10, 6, 10, 6)
+        tools.setSpacing(4)
+        self.undo = QPushButton("↶")
+        self.undo.setObjectName("trimTool")
+        self.undo.setFixedSize(28, 28)
+        self.undo.setToolTip("Undo (Ctrl+Z)")
+        self.undo.clicked.connect(self.undo_edit)
+        tools.addWidget(self.undo)
+        self.redo = QPushButton("↷")
+        self.redo.setObjectName("trimTool")
+        self.redo.setFixedSize(28, 28)
+        self.redo.setToolTip("Redo (Ctrl+Shift+Z)")
+        self.redo.clicked.connect(self.redo_edit)
+        tools.addWidget(self.redo)
+        self.delete_btn = QPushButton("🗑")
+        self.delete_btn.setObjectName("trimTool")
+        self.delete_btn.setFixedSize(28, 28)
+        self.delete_btn.setToolTip("Delete the dimmed side (Del)")
+        self.delete_btn.clicked.connect(self._delete_side)
+        tools.addWidget(self.delete_btn)
+        sep = QFrame()
+        sep.setObjectName("trimSep")
+        sep.setFixedSize(1, 18)
+        tools.addWidget(sep)
+        self.split = QPushButton("Split")
+        self.split.setObjectName("trimSplit")
+        self.split.setFixedHeight(28)
+        self.split.setToolTip("Split at the playhead, then click the part to keep")
+        self.split.clicked.connect(self.split_here)
+        tools.addWidget(self.split)
+        tools.addStretch(1)
+        self.zoom_out = QPushButton("−")
+        self.zoom_out.setObjectName("trimTool")
+        self.zoom_out.setFixedSize(24, 24)
+        self.zoom_out.setToolTip("Zoom out")
+        self.zoom_out.clicked.connect(
+            lambda: self.zoom.setValue(self.zoom.value() - 80))
+        tools.addWidget(self.zoom_out)
+        self.zoom = QSlider(Qt.Horizontal)
+        self.zoom.setObjectName("trimZoom")
+        self.zoom.setRange(0, 1000)
+        self.zoom.setFixedWidth(120)
+        self.zoom.setToolTip("Zoom the timeline for precise cuts (Ctrl+wheel)")
+        self.zoom.valueChanged.connect(self._zoom_moved)
+        tools.addWidget(self.zoom)
+        self.zoom_in = QPushButton("+")
+        self.zoom_in.setObjectName("trimTool")
+        self.zoom_in.setFixedSize(24, 24)
+        self.zoom_in.setToolTip("Zoom in")
+        self.zoom_in.clicked.connect(
+            lambda: self.zoom.setValue(self.zoom.value() + 80))
+        tools.addWidget(self.zoom_in)
+        self.fit = QPushButton("Fit")
+        self.fit.setObjectName("trimFit")
+        self.fit.setFixedHeight(24)
+        self.fit.setToolTip("Show the whole clip")
+        self.fit.clicked.connect(lambda: self.zoom.setValue(0))
+        tools.addWidget(self.fit)
+        lay.addWidget(bar)
 
         self.timeline = TrimTimeline(self.total)
         self.timeline.setEnabled(self.total > 0)
@@ -2484,74 +2534,41 @@ class TrimDialog(QDialog):
         self.timeline.seeked.connect(self._seeked)
         self.timeline.edit_started.connect(self._push_history)
         self.timeline.zoom_changed.connect(self._zoom_synced)
-        lay.addWidget(self.timeline)
+        lay.addWidget(self.timeline, 1)
 
-        # The timeline zoom from the video: - [slider] + Fit.
-        zoom_row = QHBoxLayout()
-        zoom_row.setSpacing(8)
-        zoom_row.addStretch(1)
-        zoom_label = QLabel("Zoom")
-        zoom_label.setObjectName("trimZoomLabel")
-        zoom_row.addWidget(zoom_label)
-        self.zoom_out = QPushButton("−")
-        self.zoom_out.setObjectName("trimTool")
-        self.zoom_out.setFixedSize(24, 24)
-        self.zoom_out.setToolTip("Zoom out")
-        self.zoom_out.clicked.connect(
-            lambda: self.zoom.setValue(self.zoom.value() - 80))
-        zoom_row.addWidget(self.zoom_out)
-        self.zoom = QSlider(Qt.Horizontal)
-        self.zoom.setObjectName("trimZoom")
-        self.zoom.setRange(0, 1000)
-        self.zoom.setFixedWidth(150)
-        self.zoom.setToolTip("Zoom the timeline for precise cuts (Ctrl+wheel)")
-        self.zoom.valueChanged.connect(self._zoom_moved)
-        zoom_row.addWidget(self.zoom)
-        self.zoom_in = QPushButton("+")
-        self.zoom_in.setObjectName("trimTool")
-        self.zoom_in.setFixedSize(24, 24)
-        self.zoom_in.setToolTip("Zoom in")
-        self.zoom_in.clicked.connect(
-            lambda: self.zoom.setValue(self.zoom.value() + 80))
-        zoom_row.addWidget(self.zoom_in)
-        self.fit = QPushButton("Fit")
-        self.fit.setObjectName("trimFit")
-        self.fit.setToolTip("Show the whole clip")
-        self.fit.clicked.connect(lambda: self.zoom.setValue(0))
-        zoom_row.addWidget(self.fit)
-        lay.addLayout(zoom_row)
-
-        summary = QHBoxLayout()
-        summary.setSpacing(8)
+        bottom = QWidget()
+        bottom_lay = QVBoxLayout(bottom)
+        bottom_lay.setContentsMargins(12, 6, 12, 10)
+        bottom_lay.setSpacing(6)
+        self.hint = QLabel()
+        self.hint.setObjectName("trimHint")
+        self.hint.setWordWrap(False)
+        bottom_lay.addWidget(self.hint)
+        status = QHBoxLayout()
+        status.setSpacing(14)
         self.in_pill = QLabel()
         self.in_pill.setObjectName("trimIn")
         self.out_pill = QLabel()
         self.out_pill.setObjectName("trimOut")
         self.selected = QLabel()
         self.selected.setObjectName("trimDur")
-        summary.addWidget(self.in_pill)
-        summary.addWidget(self.out_pill)
-        summary.addWidget(self.selected)
-        summary.addStretch(1)
-        lay.addLayout(summary)
-
-        self.hint = QLabel()
-        self.hint.setObjectName("rowValue")
-        self.hint.setWordWrap(True)
-        lay.addWidget(self.hint)
-
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
+        status.addWidget(self.in_pill)
+        status.addWidget(self.out_pill)
+        status.addWidget(self.selected)
+        status.addStretch(1)
         cancel = QPushButton("Cancel")
-        cancel.setObjectName("setOpen")
+        cancel.setObjectName("trimCancel")
+        cancel.setFixedHeight(30)
         cancel.clicked.connect(self.reject)
         trim = QPushButton("Trim")
         trim.setObjectName("trimGo")
+        trim.setFixedHeight(30)
         trim.setDefault(True)
         trim.clicked.connect(self.accept)
-        buttons.addWidget(cancel)
-        buttons.addWidget(trim)
-        lay.addLayout(buttons)
+        status.addWidget(cancel)
+        status.addWidget(trim)
+        bottom_lay.addLayout(status)
+        lay.addWidget(bottom)
 
         self.timer = QTimer(self)
         self.timer.setInterval(33)
@@ -2600,20 +2617,21 @@ class TrimDialog(QDialog):
         self.selected.setText(f"LENGTH {end - start:.1f} s")
         self.split.setText("Unsplit" if self.timeline.split_at is not None
                            else "Split")
+        self.delete_btn.setEnabled(self.timeline.split_at is not None)
         if self.timeline.split_at is None:
             self.hint.setText(
-                "Drag a clip edge to trim, or drag it back out to restore. "
-                "Use the zoom slider for frame precision. Split at the "
-                "playhead, then press Delete to drop the dimmed side. Ctrl+Z "
-                "undoes. Cuts land on the nearest keyframe (up to 2 s); video "
-                "and audio are copied unchanged.")
+                "Drag either clip edge to trim, or drag it back out to "
+                "restore. Split at the playhead, then Delete drops the "
+                "dimmed side. I / O mark in and out; Ctrl+Z undoes.")
         else:
             kept = "right" if self.timeline.keep_side == "right" else "left"
             other = "left" if kept == "right" else "right"
             self.hint.setText(
                 f"The {kept} part is kept; click the dimmed {other} part to "
-                "keep that instead, or press Delete to drop it. Video and "
-                "audio are copied unchanged.")
+                "keep that instead, or press Delete to drop it.")
+        self.hint.setToolTip(
+            "Cuts land on the nearest keyframe (up to 2 s); video and audio "
+            "are copied unchanged. Ctrl+wheel zooms the timeline.")
         self.seek.set_range(start, end)
         self._update_clock()
 

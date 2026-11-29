@@ -2,11 +2,14 @@
 
 ## Unreleased
 
-- The trim editor now works like Filmora: a zoom slider (or Ctrl+wheel) for
-  frame precision, a seek bar under the preview, and a red playhead. Dragging
-  an edge shows Start/End and Length live, keeps the edge under the cursor even
-  when the timeline scrolls, and the preview follows it; Fit shows the whole
-  clip again.
+- The trim editor now mirrors Filmora's dark timeline: a flat timecode ruler, a
+  filmstrip video track, a blue audio lane, white edge handles and an orange
+  playhead. The clip is drawn only inside the kept range, so trimmed-away
+  footage reads as empty track. Undo, redo, delete and split sit in a toolbar
+  above the track, with the zoom slider (or Ctrl+wheel) for frame precision and
+  Fit at its right. Dragging an edge shows Start/End and Length live, keeps the
+  edge under the cursor even when the timeline scrolls, and the preview follows
+  it.
 - Split at the playhead, click the dimmed part to keep that side, or press
   Delete to drop it. Undo and redo (Ctrl+Z / Ctrl+Shift+Z) cover trims, splits,
   deletes and restored edges. The saved range stays one stream copy, so quality
