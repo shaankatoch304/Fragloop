@@ -24,7 +24,7 @@ from PySide6.QtGui import (QColor, QCursor, QIcon, QImage, QImageReader,
                            QShortcut)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
                                QFrame, QGraphicsOpacityEffect, QHBoxLayout,
-                               QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QLabel, QListWidget, QListWidgetItem,
                                QMainWindow, QMenu, QMessageBox, QPushButton,
                                QScrollArea, QSizePolicy, QSlider, QStackedWidget,
                                QVBoxLayout, QWidget)
@@ -240,12 +240,27 @@ QPushButton#trimGo {
     font-family: "Segoe UI"; font-size: 12px;
 }
 QPushButton#trimGo:hover { background: #8b5cf6; }
-QLineEdit {
-    color: #e6e9f0; background: #14181f; border: 1px solid #222835;
-    border-radius: 10px; padding: 5px 10px;
-    font-family: "Consolas"; font-size: 12px;
+QPushButton#trimMark {
+    color: #d8c7ff; background: #191231; border: 1px solid #4c2f8f;
+    border-radius: 10px; padding: 6px 14px;
+    font-family: "Segoe UI"; font-size: 11px; font-weight: 600;
 }
-QLineEdit:focus { border-color: #6f7789; }
+QPushButton#trimMark:hover { background: #241842; border-color: #6d43c4; }
+QLabel#trimIn, QLabel#trimOut, QLabel#trimDur {
+    border-radius: 8px; padding: 4px 10px;
+    font-family: "Consolas"; font-size: 11px; font-weight: 600;
+}
+QLabel#trimIn {
+    color: #7ef0b0; background: rgba(52, 211, 153, 0.08);
+    border: 1px solid rgba(52, 211, 153, 0.25);
+}
+QLabel#trimOut {
+    color: #ffd166; background: rgba(255, 209, 102, 0.07);
+    border: 1px solid rgba(255, 209, 102, 0.22);
+}
+QLabel#trimDur {
+    color: #c3cad8; background: #14181f; border: 1px solid #222835;
+}
 """
 
 
@@ -291,26 +306,8 @@ def video_size(path):
         return (0, 0)
 
 
-def parse_time(text):
-    """Seconds, m:ss or h:mm:ss; None when the text is not a time."""
-    parts = text.strip().replace(",", ".").split(":")
-    if not 1 <= len(parts) <= 3:
-        return None
-    try:
-        values = [float(part) for part in parts]
-    except ValueError:
-        return None
-    if any(value < 0 for value in values) or any(
-            value >= 60 for value in values[1:]):
-        return None
-    seconds = 0.0
-    for value in values:
-        seconds = seconds * 60 + value
-    return seconds
-
-
 def format_time(seconds, precise=True):
-    """`m:ss.mmm` for fields, `m:ss` for the ruler and clock."""
+    """`m:ss.mmm` for the in/out pills, `m:ss` for the ruler and clock."""
     ms = int(round(max(0.0, float(seconds)) * 1000))
     hours, rem = divmod(ms, 3_600_000)
     minutes, rem = divmod(rem, 60_000)
@@ -1735,8 +1732,8 @@ class TrimTimeline(QWidget):
         self.setMinimumHeight(152)
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Drag the white handles to set the trim; click to "
-                        "scrub; Split cuts at the playhead")
+        self.setToolTip("Drag the purple handles to set the trim; click to "
+                        "scrub; press I / O to mark the playhead")
 
     def set_frames(self, frames):
         self.frames = list(frames)
@@ -1907,6 +1904,25 @@ class TrimTimeline(QWidget):
                 cy = grip.center().y() + (i - 1) * 5
                 p.drawEllipse(QPointF(grip.center().x(), cy), 1.4, 1.4)
 
+        # In/out times ride with their handles, so the range is readable
+        # without any text fields.
+        for seconds, x, side in ((self.start, x_start, "start"),
+                                 (self.end, x_end, "end")):
+            text = format_time(seconds, False)
+            width = p.fontMetrics().horizontalAdvance(text) + 12
+            bx = x - width - 8 if side == "start" else x + 8
+            if bx < 4:
+                bx = x + 8
+            elif bx + width > w - 4:
+                bx = x - width - 8
+            pill = QRectF(min(max(bx, 4), max(4, w - width - 4)),
+                          strip.bottom() - 24, width, 18)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(11, 13, 17, 220))
+            p.drawRoundedRect(pill, 6, 6)
+            p.setPen(QColor("#e6e9f0"))
+            p.drawText(pill, Qt.AlignCenter, text)
+
         x = self.x_at(self.playhead)
         p.setPen(QPen(QColor("#ffffff"), 2))
         p.drawLine(QPointF(x, 20), QPointF(x, h))
@@ -2042,11 +2058,13 @@ class TrimDialog(QDialog):
         self.clock.setObjectName("trimClock")
         controls.addWidget(self.clock)
         controls.addStretch(1)
-        set_start = QPushButton("Set start")
-        set_start.setObjectName("setOpen")
+        set_start = QPushButton("Set start here")
+        set_start.setObjectName("trimMark")
+        set_start.setToolTip("Start the clip at the playhead (I)")
         set_start.clicked.connect(self.set_start_here)
-        set_end = QPushButton("Set end")
-        set_end.setObjectName("setOpen")
+        set_end = QPushButton("Set end here")
+        set_end.setObjectName("trimMark")
+        set_end.setToolTip("End the clip at the playhead (O)")
         set_end.clicked.connect(self.set_end_here)
         controls.addWidget(set_start)
         controls.addWidget(set_end)
@@ -2058,29 +2076,19 @@ class TrimDialog(QDialog):
         self.timeline.seeked.connect(self._seeked)
         lay.addWidget(self.timeline)
 
-        fields = QHBoxLayout()
-        fields.setSpacing(8)
-        start = QLabel("Start")
-        start.setObjectName("rowLabel")
-        self.start = QLineEdit(format_time(0))
-        self.start.setFixedWidth(110)
-        end = QLabel("End")
-        end.setObjectName("rowLabel")
-        self.end = QLineEdit(format_time(self.total))
-        self.end.setFixedWidth(110)
+        summary = QHBoxLayout()
+        summary.setSpacing(8)
+        self.in_pill = QLabel()
+        self.in_pill.setObjectName("trimIn")
+        self.out_pill = QLabel()
+        self.out_pill.setObjectName("trimOut")
         self.selected = QLabel()
-        self.selected.setObjectName("rowValue")
-        fields.addWidget(start)
-        fields.addWidget(self.start)
-        fields.addSpacing(10)
-        fields.addWidget(end)
-        fields.addWidget(self.end)
-        fields.addSpacing(10)
-        fields.addWidget(self.selected)
-        fields.addStretch(1)
-        lay.addLayout(fields)
-        self.start.editingFinished.connect(self._fields_changed)
-        self.end.editingFinished.connect(self._fields_changed)
+        self.selected.setObjectName("trimDur")
+        summary.addWidget(self.in_pill)
+        summary.addWidget(self.out_pill)
+        summary.addWidget(self.selected)
+        summary.addStretch(1)
+        lay.addLayout(summary)
 
         self.hint = QLabel()
         self.hint.setObjectName("rowValue")
@@ -2103,6 +2111,8 @@ class TrimDialog(QDialog):
         self.timer = QTimer(self)
         self.timer.setInterval(33)
         self.timer.timeout.connect(self._tick)
+        for key, slot in (("I", self.set_start_here), ("O", self.set_end_here)):
+            QShortcut(QKeySequence(key), self).activated.connect(slot)
 
         self.loader = _PreviewLoader(path, self)
         self.loader.frame_ready.connect(self._show_still)
@@ -2127,16 +2137,16 @@ class TrimDialog(QDialog):
         self._update_clock()
 
     def _range_changed(self, start, end):
-        self.start.setText(format_time(start))
-        self.end.setText(format_time(end))
-        self.selected.setText(f"{end - start:.1f} s selected")
+        self.in_pill.setText(f"IN  {format_time(start)}")
+        self.out_pill.setText(f"OUT {format_time(end)}")
+        self.selected.setText(f"LENGTH {end - start:.1f} s")
         self.split.setText("Unsplit" if self.timeline.split_at is not None
                            else "Split")
         if self.timeline.split_at is None:
             self.hint.setText(
-                "Drag the handles or split at the playhead. Cuts land on the "
-                "nearest keyframe (up to 2 s); video and audio are copied "
-                "unchanged.")
+                "Drag the handles, or pause on a frame and press I / O. Cuts "
+                "land on the nearest keyframe (up to 2 s); video and audio are "
+                "copied unchanged.")
         else:
             kept = "right" if self.timeline.keep_side == "right" else "left"
             other = "left" if kept == "right" else "right"
@@ -2162,24 +2172,6 @@ class TrimDialog(QDialog):
         self.timer.stop()
         self.player.stop()
         self.play.setText("▶")
-
-    def _fields_changed(self):
-        raw_end = self.end.text().strip()
-        start = parse_time(self.start.text())
-        end = parse_time(raw_end) if raw_end else None
-        if start is None or (raw_end and end is None):
-            self._revert_fields()
-            return
-        if end is not None and end <= start:
-            self._revert_fields()
-            return
-        self.timeline.set_range(start, end if end is not None else self.total)
-        self._range_changed(self.timeline.start, self.timeline.end)
-        self._seeked(start)
-
-    def _revert_fields(self):
-        self.start.setText(format_time(self.timeline.start))
-        self.end.setText(format_time(self.timeline.end))
 
     def set_start_here(self):
         self.timeline.set_range(min(self.timeline.playhead, self.timeline.end),
@@ -2236,14 +2228,9 @@ class TrimDialog(QDialog):
             self.preview.set_image(image)
 
     def accept(self):
-        raw_end = self.end.text().strip()
-        start = parse_time(self.start.text())
-        end = parse_time(raw_end) if raw_end else None
-        if start is None or (raw_end and end is None):
-            self._warn("Use seconds (12.5) or h:mm:ss (0:12.5).")
-            return
-        if end is not None and end <= start:
-            self._warn("End must be after start.")
+        start, end = self.timeline.start, self.timeline.end
+        if self.total <= 0 or end - start < 0.05:
+            self._warn("Drag the handles or press I / O to pick a range first.")
             return
         self.start_seconds, self.end_seconds = start, end
         super().accept()

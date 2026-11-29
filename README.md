@@ -50,8 +50,9 @@ Choose **More info → Run anyway**.
 - **Instant save feedback** — a replay save or a recording stop appears in the
   library immediately as a "Saving…" row, then becomes the finished clip.
 - **Fast trimming and splitting** - right-click a clip and choose Trim for a
-  filmstrip timeline with draggable in/out handles, a framed preview player,
-  and Split at the playhead; click the dimmed part to keep the other side.
+  filmstrip timeline with draggable in/out handles and live in/out time pills;
+  press I / O or click Set start/end here to mark the playhead, with no typing.
+  Split at the playhead, then click the dimmed part to keep the other side.
   Filmstrips are built in the background when clips appear, so the editor opens
   ready. The range is stream-copied, so nothing is re-encoded; cuts land on the
   nearest keyframe.

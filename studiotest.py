@@ -900,11 +900,6 @@ def test_explorer_select_command(root):
 
 
 def test_trim(root):
-    check(studio.parse_time("12.5") == 12.5, "plain seconds rejected")
-    check(studio.parse_time("1:02") == 62.0, "m:ss rejected")
-    check(studio.parse_time("1:02:03.5") == 3723.5, "h:mm:ss rejected")
-    for bad in ("", "abc", "1:99", "-1", "1:2:3:4"):
-        check(studio.parse_time(bad) is None, f"bad time accepted: {bad!r}")
     check(studio.format_time(0) == "0:00.000", "zero time format")
     check(studio.format_time(62.5) == "1:02.500", "minute time format")
     check(studio.format_time(3723.5) == "1:02:03.500", "hour time format")
@@ -968,18 +963,27 @@ def test_trim(root):
     studio.extract_frame = lambda path, seconds, width: None
     try:
         dialog = studio.TrimDialog(clip, 120.0)
-        dialog.start.setText("1:00")
-        dialog.end.setText("0:30")
+        dialog.timeline.set_range(60.0, 30.0)
         dialog.accept()
         check(dialog.result() != studio.QDialog.Accepted,
-              "a backwards range was accepted")
-        dialog.start.setText("0:10")
-        dialog.end.setText("")
+              "an empty range was accepted")
+        dialog.timeline.set_playhead(42.0)
+        dialog.set_start_here()
+        dialog.timeline.set_playhead(84.0)
+        dialog.set_end_here()
+        check(dialog.timeline.start == 42.0 and dialog.timeline.end == 84.0,
+              "set start/end here did not use the playhead")
+        check(dialog.in_pill.text() == "IN  0:42.000"
+              and dialog.out_pill.text() == "OUT 1:24.000",
+              f"range pills {dialog.in_pill.text()!r} "
+              f"{dialog.out_pill.text()!r}")
+        check(dialog.selected.text() == "LENGTH 42.0 s",
+              f"length pill {dialog.selected.text()!r}")
         dialog.accept()
         check(dialog.result() == studio.QDialog.Accepted,
-              "an open-ended range was rejected")
-        check(dialog.start_seconds == 10.0 and dialog.end_seconds is None,
-              "open-ended range kept the wrong values")
+              "a valid range was rejected")
+        check(dialog.start_seconds == 42.0 and dialog.end_seconds == 84.0,
+              "the picked range kept the wrong values")
         dialog.close()
 
         split = studio.TrimDialog(clip, 120.0)
@@ -998,10 +1002,10 @@ def test_trim(root):
               "dialog split did not switch sides")
         check(split.timeline.playhead == 0.0,
               "split preview did not jump to the kept part")
-        check(split.start.text() == "0:00.000",
-              "start field not synced after split")
-        check(split.end.text() == "0:30.000",
-              "end field not synced after split")
+        check(split.in_pill.text() == "IN  0:00.000",
+              "start pill not synced after split")
+        check(split.out_pill.text() == "OUT 0:30.000",
+              "end pill not synced after split")
         split.timeline.clear_split()
         check(split.timeline.split_at is None
               and split.timeline.start == 0.0

@@ -3,9 +3,11 @@
 ## Unreleased
 
 - Right-click a clip and choose Trim for a filmstrip timeline: drag the in/out
-  handles or type exact times, preview the clip in a framed player, and save
-  the range as a new MP4. The range is copied instead of re-encoded, so video
-  and audio keep their quality; cuts land on the nearest keyframe.
+  handles, press I / O at the playhead, or click Set start/end here. The in,
+  out and length pills update as you go, so no timestamps are typed. Preview
+  the clip in a framed player and save the range as a new MP4. The range is
+  copied instead of re-encoded, so video and audio keep their quality; cuts
+  land on the nearest keyframe.
 - Split at the playhead in the trim editor, then click the dimmed part to keep
   the other side. The saved range stays one stream copy, so quality is
   untouched.
