@@ -934,6 +934,31 @@ def test_trim(root):
           and timeline.end == 120.0, "unsplit did not restore the range")
     check(not timeline.set_split(0.0), "split at the edge was allowed")
 
+    # Filmora-style edge trim: drag the edge in, then back out to restore.
+    QTest.mousePress(timeline, Qt.LeftButton, pos=QPoint(0, 80))
+    QTest.mouseMove(timeline, QPoint(round(timeline.x_at(12.0)), 80))
+    QTest.mouseRelease(timeline, Qt.LeftButton,
+                       pos=QPoint(round(timeline.x_at(12.0)), 80))
+    check(abs(timeline.start - 12.0) < 0.2,
+          f"left edge trim landed at {timeline.start}")
+    check(timeline.playhead == timeline.start,
+          "the preview did not follow the trimmed edge")
+    QTest.mousePress(timeline, Qt.LeftButton,
+                     pos=QPoint(round(timeline.x_at(timeline.start)), 80))
+    QTest.mouseMove(timeline, QPoint(0, 80))
+    QTest.mouseRelease(timeline, Qt.LeftButton, pos=QPoint(0, 80))
+    check(timeline.start == 0.0, "the edge did not drag back out")
+    QTest.mousePress(timeline, Qt.LeftButton,
+                     pos=QPoint(round(timeline.x_at(timeline.end)), 80))
+    QTest.mouseMove(timeline, QPoint(round(timeline.x_at(100.0)), 80))
+    QTest.mouseRelease(timeline, Qt.LeftButton,
+                       pos=QPoint(round(timeline.x_at(100.0)), 80))
+    check(abs(timeline.end - 100.0) < 0.2,
+          f"right edge trim landed at {timeline.end}")
+    check(timeline.playhead == timeline.end,
+          "the preview did not follow the out point")
+    timeline.set_range(0.0, 120.0)
+
     args = studio.trim_args(Path("in.mkv"), 10.0, 20.5, Path("out.mp4"))
     check(args[args.index("-ss") + 1] == "10.000", f"start args {args!r}")
     check(args[args.index("-t") + 1] == "10.500", f"length args {args!r}")
@@ -979,6 +1004,19 @@ def test_trim(root):
               f"{dialog.out_pill.text()!r}")
         check(dialog.selected.text() == "LENGTH 42.0 s",
               f"length pill {dialog.selected.text()!r}")
+        dialog.timeline.set_range(10.0, 20.0)
+        dialog.timeline.set_playhead(25.0)
+        check(dialog._play_from() == 10.0,
+              "play did not jump to the in point")
+        dialog.timeline.set_playhead(15.0)
+        check(dialog._play_from() == 15.0,
+              "play moved a playhead inside the range")
+        dialog.timeline.set_playhead(19.9)
+        dialog._last_tick = time.monotonic() - 1.0
+        dialog._tick()
+        check(dialog.timeline.playhead == 20.0,
+              "playback ran past the out point")
+        dialog.timeline.set_range(42.0, 84.0)
         dialog.accept()
         check(dialog.result() == studio.QDialog.Accepted,
               "a valid range was rejected")
