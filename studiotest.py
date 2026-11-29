@@ -12,8 +12,9 @@ from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QAbstractAnimation, QEvent, QObject, QPoint, Qt, Slot
-from PySide6.QtGui import QImage
+from PySide6.QtCore import (QAbstractAnimation, QEvent, QObject, QPoint,
+                            QPointF, Qt, Slot)
+from PySide6.QtGui import QImage, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
@@ -959,6 +960,80 @@ def test_trim(root):
           "the preview did not follow the out point")
     timeline.set_range(0.0, 120.0)
 
+    # Hovering an edge shows the trim cursor and the edge time.
+    for x, want, cursor in ((2, "start", Qt.SizeHorCursor),
+                            (500, None, Qt.PointingHandCursor)):
+        QApplication.sendEvent(
+            timeline, QMouseEvent(QEvent.MouseMove, QPointF(x, 80),
+                                  QPointF(x, 80), Qt.NoButton, Qt.NoButton,
+                                  Qt.NoModifier))
+        check(timeline._hover == want, f"hover edge {timeline._hover!r}")
+        check(timeline.cursor().shape() == cursor,
+              f"hover cursor {timeline.cursor().shape()}")
+
+    # Filmora-style zoom: the slider narrows the view but keeps the mapping.
+    timeline.set_range(10.0, 30.0)
+    timeline.set_playhead(15.0)
+    fit_pps = timeline.pps()
+    timeline.set_zoom(0.3)
+    check(timeline.pps() > fit_pps, "zoom did not magnify the timeline")
+    check(timeline.view_span() < 120.0, "zoom did not narrow the view")
+    check(abs(timeline.time_at(timeline.x_at(15.0)) - 15.0) < 0.01,
+          "zoomed timeline lost its time mapping")
+    timeline.set_zoom(1.0)
+    check(timeline.view_span() < 3.0,
+          f"max zoom shows {timeline.view_span()} s")
+    timeline.set_zoom(0.0)
+    check(abs(timeline.view_span() - 120.0) < 0.01,
+          "fit did not show the whole clip")
+
+    # At a moderate zoom the start edge is visible and still lands exactly.
+    timeline.set_range(10.0, 30.0)
+    timeline.set_playhead(15.0)
+    timeline.set_zoom(0.25)
+    x0 = round(timeline.x_at(10.0))
+    x1 = round(timeline.x_at(11.0))
+    check(x0 > 0, "the start edge was off-screen at the test zoom")
+    QTest.mousePress(timeline, Qt.LeftButton, pos=QPoint(x0, 80))
+    QTest.mouseMove(timeline, QPoint(x1, 80))
+    QTest.mouseRelease(timeline, Qt.LeftButton, pos=QPoint(x1, 80))
+    check(abs(timeline.start - 11.0) < 0.15,
+          f"zoomed edge trim landed at {timeline.start}")
+    timeline.set_zoom(0.0)
+    timeline.set_range(0.0, 120.0)
+
+    timeline._drag = "start"
+    lines = timeline._tooltip_lines()
+    timeline._drag = None
+    check(lines[0].startswith("Start") and "0:00.000" in lines[0],
+          f"start tooltip {lines!r}")
+    check(lines[1].startswith("Length") and "2:00.000" in lines[1],
+          f"length tooltip {lines!r}")
+
+    # Clicking the ruler scrubs without touching the trim.
+    QTest.mousePress(timeline, Qt.LeftButton,
+                     pos=QPoint(round(timeline.x_at(20.0)), 10))
+    QTest.mouseMove(timeline, QPoint(round(timeline.x_at(25.0)), 10))
+    QTest.mouseRelease(timeline, Qt.LeftButton,
+                       pos=QPoint(round(timeline.x_at(25.0)), 10))
+    check(abs(timeline.playhead - 25.0) < 0.2,
+          f"ruler scrub landed at {timeline.playhead}")
+    check(timeline.start == 0.0 and timeline.end == 120.0,
+          "ruler scrub changed the trim")
+
+    seek = studio.SeekBar(120.0)
+    seek.resize(400, 24)
+    hits = []
+    seek.seeked.connect(hits.append)
+    QTest.mouseClick(seek, Qt.LeftButton, pos=QPoint(200, 12))
+    check(hits and abs(hits[-1] - 60.0) < 2.0,
+          f"seek bar gave {hits[-1] if hits else None}")
+    seek.set_value(30.0)
+    seek.set_range(10.0, 20.0)
+    check(abs(seek.value - 30.0) < 0.01
+          and seek.start == 10.0 and seek.end == 20.0,
+          "seek bar state did not stick")
+
     args = studio.trim_args(Path("in.mkv"), 10.0, 20.5, Path("out.mp4"))
     check(args[args.index("-ss") + 1] == "10.000", f"start args {args!r}")
     check(args[args.index("-t") + 1] == "10.500", f"length args {args!r}")
@@ -1044,6 +1119,69 @@ def test_trim(root):
               "start pill not synced after split")
         check(split.out_pill.text() == "OUT 0:30.000",
               "end pill not synced after split")
+        split.timeline.set_playhead(12.5)
+        split._update_clock()
+        check(split.seek.value == 12.5,
+              f"seek bar did not follow the playhead: {split.seek.value}")
+        check(split.clock.text() == "0:12.500 / 2:00.000",
+              f"clock text {split.clock.text()!r}")
+        split.zoom.setValue(500)
+        check(abs(split.timeline.zoom() - 0.5) < 0.001,
+              "zoom slider did not reach the timeline")
+        split.fit.click()
+        check(split.timeline.zoom() == 0.0, "Fit did not reset the zoom")
+
+        # Dragging an edge near the viewport margin must not scroll it away.
+        split.timeline.set_range(2.0, 118.8)
+        split.timeline.set_playhead(118.5)
+        split.zoom.setValue(300)
+        x0 = round(split.timeline.x_at(118.8))
+        x1 = round(split.timeline.x_at(118.5))
+        x2 = round(split.timeline.x_at(118.0))
+        expected = split.timeline.time_at(x2)
+        check(x0 > split.timeline.width() * 0.8,
+              f"margin test edge at {x0}")
+        QTest.mousePress(split.timeline, Qt.LeftButton, pos=QPoint(x0, 90))
+        QTest.mouseMove(split.timeline, QPoint(x1, 90))
+        QTest.mouseMove(split.timeline, QPoint(x2, 90))
+        QTest.mouseRelease(split.timeline, Qt.LeftButton, pos=QPoint(x2, 90))
+        check(abs(split.timeline.end - expected) < 0.1,
+              f"edge near the margin landed at {split.timeline.end}, "
+              f"wanted {expected}")
+        split.fit.click()
+        split.timeline.set_range(0.0, 120.0)
+
+        # A trim can be undone and redone like the video shows.
+        split.timeline.set_range(0.0, 120.0)
+        split.timeline.set_playhead(60.0)
+        split.set_start_here()
+        check(split.timeline.start == 60.0, "start mark was not applied")
+        split.undo_edit()
+        check(split.timeline.start == 0.0, "undo did not restore the start")
+        split.redo_edit()
+        check(split.timeline.start == 60.0, "redo did not reapply the start")
+        split.undo_edit()
+
+        # Split, then Delete drops the dimmed side; undo brings it back.
+        split.timeline.set_range(0.0, 120.0)
+        split.timeline.set_playhead(30.0)
+        split.split_here()
+        check(split.timeline.split_at == 30.0, "dialog split for delete failed")
+        split._delete_side()
+        check(split.timeline.split_at is None
+              and split.timeline.start == 30.0
+              and split.timeline.end == 120.0,
+              "Delete did not commit the kept side")
+        split.undo_edit()
+        check(split.timeline.split_at == 30.0
+              and split.timeline.start == 30.0,
+              "undo did not restore the split")
+        split.redo_edit()
+        check(split.timeline.split_at is None, "redo did not redo the delete")
+
+        split.timeline.set_range(0.0, 120.0)
+        split.timeline.set_playhead(30.0)
+        split.split_here()
         split.timeline.clear_split()
         check(split.timeline.split_at is None
               and split.timeline.start == 0.0

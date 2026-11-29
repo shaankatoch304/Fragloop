@@ -2,16 +2,15 @@
 
 ## Unreleased
 
-- Right-click a clip and choose Trim for a Filmora-style filmstrip timeline:
-  drag either edge of the clip to trim and drag it back out to restore. The
-  edge time appears while hovering or dragging, the preview follows the edge,
-  and Play runs only the selection. I / O or Set start/end here mark the
-  playhead; the in, out and length pills update as you go, so no timestamps are
-  typed. The range is copied instead of re-encoded, so video and audio keep
-  their quality; cuts land on the nearest keyframe.
-- Split at the playhead in the trim editor, then click the dimmed part to keep
-  the other side. The saved range stays one stream copy, so quality is
-  untouched.
+- The trim editor now works like Filmora: a zoom slider (or Ctrl+wheel) for
+  frame precision, a seek bar under the preview, and a red playhead. Dragging
+  an edge shows Start/End and Length live, keeps the edge under the cursor even
+  when the timeline scrolls, and the preview follows it; Fit shows the whole
+  clip again.
+- Split at the playhead, click the dimmed part to keep that side, or press
+  Delete to drop it. Undo and redo (Ctrl+Z / Ctrl+Shift+Z) cover trims, splits,
+  deletes and restored edges. The saved range stays one stream copy, so quality
+  is untouched.
 - Filmstrips are built in the background as clips appear in the library, so
   Trim opens with its timeline and preview already loaded.
 - Thumbnails and clip durations are built off the UI thread, so opening a
