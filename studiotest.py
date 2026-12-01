@@ -24,6 +24,7 @@ app = QApplication([])
 app.setStyleSheet(studio.QSS)
 
 # Keep rows fast and independent of the bundled ffmpeg.
+_real_thumbnail = studio.thumbnail
 studio.thumbnail = lambda path: None
 studio.duration = lambda path: 0.0
 
@@ -917,11 +918,73 @@ def test_missing_clip_mtime(root):
     check(studio.file_mtime(present) > 0, "a real clip lost its mtime")
 
 
-def test_explorer_select_command(root):
-    path = Path(r"C:\Videos\Captures\clip one.mp4")
-    command = studio.explorer_select_command(path)
-    check(command == 'explorer /select,"C:\\Videos\\Captures\\clip one.mp4"',
-          f"explorer select command {command!r}")
+def test_explorer_select_args(root):
+    path = Path(r"C:\Videos\Captures\clip one, two.mp4")
+    args = studio.explorer_select_args(path)
+    check(args == ["explorer", "/select,", str(path)],
+          f"explorer select args {args!r}")
+
+
+def test_frame_size_caps(root):
+    check(studio.fit_frame_height(760, 1920, 1080) == 428,
+          "normal preview height changed")
+    check(studio.fit_frame_height(760, 100, 100_000) <= studio.MAX_FRAME_H,
+          "a tall aspect ratio was not capped")
+    check(studio.fit_frame_height(760, 0, 1080) == 0,
+          "a missing source size produced a frame")
+    crop = studio.cover_rect(studio.QSize(2, 4000), 148, 84).toRect()
+    check(crop.width() <= 2 and crop.height() <= 84,
+          f"extreme cover crop is {crop.size()}")
+
+    tall_png = root / "tall.png"
+    png = QImage(2, 4000, QImage.Format_RGB32)
+    png.fill(0x2a3340)
+    check(png.save(str(tall_png)), "could not write the tall PNG")
+    png_thumb = _real_thumbnail(tall_png)
+    check(png_thumb is not None, "tall PNG got no thumbnail")
+    saved = studio.load_image(png_thumb)
+    check(saved is not None and saved.width() == studio.THUMB_W * 2
+          and saved.height() == studio.THUMB_H * 2,
+          "tall PNG thumbnail was not cropped to the row size")
+    png_thumb.unlink()
+
+    captured = []
+
+    class Done:
+        returncode = 0
+        stdout = b""
+
+    original_run = studio.subprocess.run
+    original_popen = studio.subprocess.Popen
+    studio.subprocess.run = (
+        lambda args, **kwargs: captured.append(args) or Done())
+
+    def no_process(*args, **kwargs):
+        raise OSError("blocked by the test")
+
+    studio.subprocess.Popen = no_process
+    try:
+        check(studio.extract_frame(Path("x"), 0, 760) is None,
+              "an empty frame decoded")
+        vf = captured[0][captured[0].index("-vf") + 1]
+        check(f":{studio.MAX_FRAME_H}:" in vf,
+              f"frame filter has no height cap: {vf}")
+
+        player = studio._Player(Path("x"), (16, 8192))
+        player.start(0)
+        check(player._out_size[1] <= studio.MAX_FRAME_H,
+              f"player frame is {player._out_size}")
+        player.stop()
+    finally:
+        studio.subprocess.run = original_run
+        studio.subprocess.Popen = original_popen
+
+
+def test_pillow_security_floor(root):
+    import PIL
+    major = int(PIL.__version__.split(".")[0])
+    check(major >= 13,
+          f"Pillow {PIL.__version__} is below the security floor (13.0.0)")
 
 
 def test_trim(root):
@@ -1543,7 +1606,8 @@ def main():
              test_bitrate_estimate, test_bitrate_debounce,
              test_preferences_escape,
              test_missing_clip_mtime,
-             test_concat_quoting, test_explorer_select_command,
+             test_concat_quoting, test_explorer_select_args,
+             test_frame_size_caps, test_pillow_security_floor,
              test_trim,
              test_strip_cache,
              test_video_args, test_encoder_fallback, test_capture_fps,

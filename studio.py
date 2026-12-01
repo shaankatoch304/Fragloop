@@ -51,6 +51,7 @@ AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
 MAX_IMAGE_BYTES = 128 * 2**20
 MAX_IMAGE_PIXELS = 40_000_000
+MAX_FRAME_H = 2160          # a crafted aspect ratio must not allocate a giant frame
 PART_MAX_AGE = 30 * 60      # hide a .part left behind by a crashed save
 
 QSS = """
@@ -336,6 +337,27 @@ def video_size(path):
         return (0, 0)
 
 
+def fit_frame_height(width, src_w, src_h, limit=MAX_FRAME_H):
+    """Height for `width`, capped so an extreme aspect ratio stays cheap."""
+    if src_w <= 0 or src_h <= 0:
+        return 0
+    height = max(2, round(width * src_h / src_w))
+    height -= height % 2
+    return min(height, limit - limit % 2)
+
+
+def cover_rect(size, width, height):
+    """Source rect that fills `width`x`height` without distortion (centre crop)."""
+    if size.width() <= 0 or size.height() <= 0 or width <= 0 or height <= 0:
+        return QRectF()
+    ratio = width / height
+    if size.width() / size.height() > ratio:
+        crop_w = max(1, round(size.height() * ratio))
+        return QRectF((size.width() - crop_w) / 2, 0, crop_w, size.height())
+    crop_h = max(1, round(size.width() / ratio))
+    return QRectF(0, (size.height() - crop_h) / 2, size.width(), crop_h)
+
+
 def format_time(seconds, precise=True):
     """`m:ss.mmm` for the in/out pills, `m:ss` for the ruler and clock."""
     ms = int(round(max(0.0, float(seconds)) * 1000))
@@ -415,7 +437,8 @@ def extract_frame(path, seconds, width):
             [str(FFMPEG), "-hide_banner", "-loglevel", "error",
              "-ss", f"{max(0.0, float(seconds)):.3f}", "-i", str(path),
              "-frames:v", "1", "-an", "-sn",
-             "-vf", f"scale={int(width)}:-2,format=rgb24",
+             "-vf", f"scale={int(width)}:{MAX_FRAME_H}:"
+                    "force_original_aspect_ratio=decrease,format=rgb24",
              "-f", "image2pipe", "-vcodec", "png", "-"],
             capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
             timeout=30)
@@ -465,8 +488,8 @@ def load_strip(path):
     dest = strip_cache_path(path)
     if dest is None or not dest.exists():
         return []
-    sheet = QImage(str(dest))
-    if sheet.isNull():
+    sheet = load_image(dest)
+    if sheet is None:
         return []
     width = sheet.width() // STRIP_FRAMES
     if width <= 0:
@@ -486,8 +509,9 @@ def build_strip(path, duration_fn=None, size_fn=None):
     width, height = (size_fn or video_size)(path)
     if total <= 0 or width <= 0 or height <= 0:
         return None
-    frame_h = max(2, round(STRIP_WIDTH * height / width))
-    frame_h -= frame_h % 2
+    frame_h = fit_frame_height(STRIP_WIDTH, width, height)
+    if not frame_h:
+        return None
     times = [total * (i + 0.5) / STRIP_FRAMES for i in range(STRIP_FRAMES)]
     frames = extract_frames(path, times, STRIP_WIDTH)
     if any(image is None for image in frames):
@@ -496,13 +520,8 @@ def build_strip(path, duration_fn=None, size_fn=None):
     sheet.fill(0)
     p = QPainter(sheet)
     for i, image in enumerate(frames):
-        scaled = image.scaled(STRIP_WIDTH, frame_h,
-                              Qt.KeepAspectRatioByExpanding,
-                              Qt.SmoothTransformation)
-        left = (scaled.width() - STRIP_WIDTH) // 2
-        top = (scaled.height() - frame_h) // 2
         p.drawImage(QRectF(i * STRIP_WIDTH, 0, STRIP_WIDTH, frame_h),
-                    scaled, QRectF(left, top, STRIP_WIDTH, frame_h))
+                    image, cover_rect(image.size(), STRIP_WIDTH, frame_h))
     p.end()
     THUMB_DIR.mkdir(parents=True, exist_ok=True)
     part = dest.with_suffix(".part.png")
@@ -541,9 +560,10 @@ def thumbnail(path):
             img = load_image(path)
             if img is None:
                 return None
+            img = img.copy(cover_rect(img.size(), THUMB_W * 2,
+                                      THUMB_H * 2).toRect())
             img = img.scaled(THUMB_W * 2, THUMB_H * 2,
-                             Qt.KeepAspectRatioByExpanding,
-                             Qt.SmoothTransformation)
+                             Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
             if not img.save(str(dest)):
                 return None
         return dest if dest.exists() else None
@@ -554,7 +574,9 @@ def thumbnail(path):
         try:
             _run([str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
                   "-ss", f"{ss:.2f}", "-i", str(path), "-frames:v", "1",
-                  "-vf", f"scale={THUMB_W * 2}:-1", str(dest)])
+                  "-vf", f"scale={THUMB_W * 2}:{MAX_FRAME_H}:"
+                         "force_original_aspect_ratio=decrease",
+                  str(dest)])
         except (OSError, subprocess.TimeoutExpired):
             return None
     return dest if dest.exists() else None
@@ -570,8 +592,7 @@ def cached_thumbnail(path):
     dest = THUMB_DIR / f"{path.stem}_{stamp}{suffix}"
     if not dest.exists():
         return None
-    image = QImage(str(dest))
-    return None if image.isNull() else image
+    return load_image(dest)
 
 
 class ThumbnailLoader(QObject):
@@ -1543,9 +1564,12 @@ class Logo(QWidget):
                      logo_pixmap(round(self.width() * scale)))
 
 
-def explorer_select_command(path):
-    """Explorer command that opens the folder with the file selected."""
-    return f'explorer /select,"{path}"'
+def explorer_select_args(path):
+    """Explorer arguments that open the folder with the file selected.
+
+    Kept as a list so a name with a quote or comma cannot add switches.
+    """
+    return ["explorer", "/select,", str(path)]
 
 
 class _StripLoader(QObject):
@@ -1660,9 +1684,8 @@ class _Player(QObject):
         self.stop()
         if self.source_width <= 0 or self.source_height <= 0:
             return
-        height = max(2, round(self.WIDTH * self.source_height
-                              / self.source_width))
-        height -= height % 2
+        height = fit_frame_height(self.WIDTH, self.source_width,
+                                  self.source_height)
         self._out_size = (self.WIDTH, height)
         with self._lock:
             self._gen += 1
@@ -2947,9 +2970,15 @@ class ClipRow(QWidget):
         if path != str(self.path):
             return
         if png:
-            pm = QPixmap(png).scaled(THUMB_W, THUMB_H,
-                                     Qt.KeepAspectRatioByExpanding,
-                                     Qt.SmoothTransformation)
+            image = load_image(Path(png))
+            if image is not None:
+                image = image.copy(cover_rect(image.size(), THUMB_W,
+                                              THUMB_H).toRect())
+                pm = QPixmap.fromImage(image.scaled(
+                    THUMB_W, THUMB_H, Qt.IgnoreAspectRatio,
+                    Qt.SmoothTransformation))
+            else:
+                pm = QPixmap()
             if not pm.isNull():
                 self._thumb.setPixmap(rounded(pm))
                 self._thumb.setStyleSheet("background: transparent;")
@@ -3042,7 +3071,7 @@ class ClipRow(QWidget):
 
     def _reveal(self):
         try:
-            subprocess.Popen(explorer_select_command(self.path))
+            subprocess.Popen(explorer_select_args(self.path))
         except Exception as e:
             self.open_failed.emit(str(e))
 
@@ -3279,7 +3308,7 @@ class Studio(QMainWindow):
         box.exec()
         if box.clickedButton() is show:
             try:
-                subprocess.Popen(explorer_select_command(out))
+                subprocess.Popen(explorer_select_args(out))
             except OSError:
                 pass
         self.refresh()

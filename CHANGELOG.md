@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Frame decoding is capped at 2160 px tall (and cached stills are size
+  checked), so a clip with a crafted extreme aspect ratio cannot exhaust
+  memory when the library, a filmstrip or the trim preview opens it.
+- Pillow was updated from 12.3.0 to 13.0.0, clearing the advisories published
+  against 12.3.0.
+- "Open file location" passes the path as a separate Explorer argument instead
+  of building a command line, so a filename can never add Explorer switches.
 - `Alt+P` now restarts the replay buffer when it was off instead of only
   reporting that it is off. That covers a buffer that stopped after sleep, a
   GPU/encoder reset or an accidental tray toggle; press it again once the
