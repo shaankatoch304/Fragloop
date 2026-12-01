@@ -1225,6 +1225,24 @@ def _buffer_stop_all():
 
 
 _save_lock = threading.Lock()
+_recover_lock = threading.Lock()
+
+
+def _recover_buffer():
+    """Start the buffer after a stop; serialized so a double press is safe."""
+    if not _recover_lock.acquire(blocking=False):
+        _notify("Replay buffer is starting - try Alt+P again shortly")
+        return
+    try:
+        if _save_lock.locked():
+            _notify("A replay save is already running")
+        elif _buffer_start():
+            _notify("Replay buffer was off - starting it now. "
+                    "Try Alt+P again shortly.")
+        else:
+            _notify("Replay buffer is still stopping - try Alt+P again")
+    finally:
+        _recover_lock.release()
 
 
 def _buffer_save(icon=None, item=None):
@@ -1320,6 +1338,14 @@ def _mux_buffer_segments(chosen, listfile, part):
 
 
 def _save_replay():
+    if _quitting:
+        return
+    if not _buffer_on:
+        # A stopped buffer used to dead-end Alt+P with "Replay buffer is off".
+        # Start it again so the hotkey recovers after a sleep/encoder reset.
+        _log("replay save: buffer off; starting it")
+        _recover_buffer()
+        return
     if not _save_lock.acquire(blocking=False):
         _log("replay save skipped: already running")
         _notify("A replay save is already running")
@@ -1330,7 +1356,7 @@ def _save_replay():
             return
         if not _buffer_on:
             _log("replay save skipped: buffer off")
-            _notify("Replay buffer is off")
+            _notify("Replay buffer is off - try Alt+P again")
             return
         segs = _closed_segments()
         # An open segment's mtime keeps moving while concat reads it, which

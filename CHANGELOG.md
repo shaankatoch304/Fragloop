@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `Alt+P` now restarts the replay buffer when it was off instead of only
+  reporting that it is off. That covers a buffer that stopped after sleep, a
+  GPU/encoder reset or an accidental tray toggle; press it again once the
+  buffer has filled.
 - The trim editor now mirrors Filmora's dark timeline: a flat timecode ruler, a
   filmstrip video track, a blue audio lane, white edge handles and an orange
   playhead. The clip is drawn only inside the kept range, so trimmed-away

@@ -707,6 +707,30 @@ def test_buffer_failure_stops_audio(root):
             event.set() if was_set else event.clear()
 
 
+def test_replay_off_starts_buffer(root):
+    import recorder
+    original = (recorder._buffer_on, recorder._buffer_start, recorder._notify,
+                recorder._log, recorder._save_lock, recorder._recover_lock,
+                recorder._quitting)
+    calls, notices = [], []
+    recorder._buffer_on = False
+    recorder._buffer_start = lambda: calls.append(True) or True
+    recorder._notify = notices.append
+    recorder._log = lambda text: None
+    recorder._save_lock = threading.Lock()
+    recorder._recover_lock = threading.Lock()
+    recorder._quitting = False
+    try:
+        recorder._save_replay()
+        check(calls == [True], "Alt+P did not restart a stopped buffer")
+        check(notices and "starting" in notices[-1].lower(),
+              f"Alt+P off message {notices!r}")
+    finally:
+        (recorder._buffer_on, recorder._buffer_start, recorder._notify,
+         recorder._log, recorder._save_lock, recorder._recover_lock,
+         recorder._quitting) = original
+
+
 def test_recording_room_check(root):
     import recorder
     original = recorder.shutil.disk_usage
@@ -1511,6 +1535,7 @@ def main():
              test_manual_audio_anchor, test_manual_audio_keep,
              test_manual_clip_uses_buffer,
              test_buffer_failure_stops_audio,
+             test_replay_off_starts_buffer,
              test_recording_room_check,
              test_recording_path_avoids_collisions,
              test_log_rotation, test_zero_size_text,

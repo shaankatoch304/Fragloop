@@ -174,9 +174,10 @@ audio is recorded whether the mic is on or off.
 **Hotkeys do nothing.** Another application owns `Alt+G`/`Alt+P`/`Alt+F`.
 Close it or change `HOTKEY_VK` in `recorder.py`.
 
-**The buffer stopped by itself.** Check `%LOCALAPPDATA%\Fragloop\recorder.log`.
-The usual causes are low disk space, a missing/broken ffmpeg, or another process
-holding an NVENC session.
+**The buffer stopped by itself.** Press `Alt+P` and it will try to start again
+(press it a second time once the buffer has filled). If it stops again, check
+`%LOCALAPPDATA%\Fragloop\recorder.log`. The usual causes are low disk space, a
+missing/broken ffmpeg, or another process holding an NVENC session.
 
 **No video encoder.** Fragloop tries `hevc_nvenc`, `hevc_amf`, `hevc_qsv`,
 then software `libx265`. Update the GPU driver if the log reports that every
