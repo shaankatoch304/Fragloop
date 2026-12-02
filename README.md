@@ -202,6 +202,12 @@ hotkeytest.py     hotkey toggle guard (no capture)
 sendkey.py        synthetic hotkey helper
 ```
 
+## Security
+
+Fragloop reads untrusted media and writes local captures. To report a
+vulnerability, use the private channel in [SECURITY.md](SECURITY.md) rather
+than a public issue.
+
 ## License
 
 Source is closed; all rights reserved. Compiled builds may be shared free of
