@@ -213,6 +213,7 @@ QLabel#recordTag {
 QLabel#clipName { color: #e6e9f0; font-family: "Segoe UI"; font-size: 13px; font-weight: 600; }
 QLabel#clipMeta { color: #79829a; font-family: "Segoe UI"; font-size: 11px; }
 QLabel#emptyTitle { color: #4f586b; font-family: "Segoe UI"; font-size: 15px; font-weight: 600; }
+QLabel#emptyHint { color: #6f7789; font-family: "Segoe UI"; font-size: 12px; }
 QLabel#version { color: #6f7789; font-family: "Segoe UI"; font-size: 11px; }
 QScrollBar:vertical { background: transparent; width: 8px; }
 QScrollBar::handle:vertical { background: #262d39; border-radius: 4px; min-height: 30px; }
@@ -3263,6 +3264,13 @@ class Studio(QMainWindow):
         t.setObjectName("emptyTitle")
         t.setAlignment(Qt.AlignCenter)
         el.addWidget(t)
+        hint = QLabel("Press Alt+P to save a replay, Alt+G to record, "
+                      "or Alt+F for a screenshot.")
+        hint.setObjectName("emptyHint")
+        hint.setAlignment(Qt.AlignCenter)
+        hint.setWordWrap(True)
+        hint.setMaximumWidth(360)
+        el.addWidget(hint, 0, Qt.AlignHCenter)
         el.addStretch(1)
         outer.addWidget(self.empty, 1)
 
