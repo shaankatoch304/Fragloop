@@ -65,9 +65,9 @@ var
 function InitializeUninstall(): Boolean;
 begin
   Result := True;
-  if UninstallSilent then
-    DeleteRecordings := False
-  else
+  DeleteRecordings := False;
+  if (not UninstallSilent)
+      and DirExists(ExpandConstant('{userprofile}\Videos\Fragloop')) then
     DeleteRecordings := MsgBox('Also delete your Fragloop recordings, screenshots and saved replay clips?' + #13#10 + #13#10 + 'Choose No to keep the files in Videos\Fragloop. App data and settings are removed either way.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;
 
