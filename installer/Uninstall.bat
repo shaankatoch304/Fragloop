@@ -7,3 +7,4 @@ if not exist "%~dp0uninstall.ps1" (
     exit /b 1
 )
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0uninstall.ps1"
+if errorlevel 1 pause
