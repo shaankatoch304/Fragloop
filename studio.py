@@ -1358,6 +1358,8 @@ class Settings(QDialog):
         row.addLayout(col, 1)
         btn = QPushButton("Open")
         btn.setObjectName("setOpen")
+        btn.setAccessibleName(f"Open {title} folder")
+        btn.setToolTip(f"Open {title} folder")
         btn.setCursor(Qt.PointingHandCursor)
         btn.clicked.connect(lambda: self.open_folder(path))
         row.addWidget(btn)

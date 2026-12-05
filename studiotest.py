@@ -932,6 +932,12 @@ def test_preferences_escape(root):
               f"Preferences rail name {dialog.nav.accessibleName()!r}")
         check(dialog.nav.accessibleDescription(),
               "Preferences rail has no keyboard hint")
+        opens = dialog.findChildren(QPushButton, "setOpen")
+        check(len(opens) == 4, f"Storage has {len(opens)} Open buttons")
+        check({button.accessibleName() for button in opens} == {
+            "Open Screenshots folder", "Open Replay buffer folder",
+            "Open Recordings folder", "Open Buffer cache folder"},
+              f"ambiguous Open buttons: {[b.accessibleName() for b in opens]!r}")
         dialog.bitrate.setValue(120)
         dialog.bitrate_timer.stop()
         dialog.save_bitrate()
