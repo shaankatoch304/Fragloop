@@ -926,6 +926,12 @@ def test_preferences_escape(root):
         dialog = studio.Settings(FakeStudio())
         dialog.show()
         app.processEvents()
+        check(dialog.nav.focusPolicy() != Qt.NoFocus,
+              "Preferences rail cannot be reached from the keyboard")
+        check(dialog.nav.accessibleName() == "Preferences sections",
+              f"Preferences rail name {dialog.nav.accessibleName()!r}")
+        check(dialog.nav.accessibleDescription(),
+              "Preferences rail has no keyboard hint")
         dialog.bitrate.setValue(120)
         dialog.bitrate_timer.stop()
         dialog.save_bitrate()

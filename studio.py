@@ -1024,7 +1024,10 @@ class Settings(QDialog):
         self.nav = QListWidget()
         self.nav.setObjectName("nav")
         self.nav.setFixedWidth(168)
-        self.nav.setFocusPolicy(Qt.NoFocus)
+        self.nav.setFocusPolicy(Qt.StrongFocus)
+        self.nav.setAccessibleName("Preferences sections")
+        self.nav.setAccessibleDescription(
+            "Use the arrow keys to choose a page")
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         for name in ("General", "Appearance", "Clips", "Storage", "About"):
