@@ -3110,6 +3110,9 @@ class ClipRow(QWidget):
         reveal = menu.addAction("Open file location")
         reveal.setEnabled(not self.pending)
         reveal.triggered.connect(self._reveal)
+        copy = menu.addAction("Copy file path")
+        copy.setEnabled(not self.pending)
+        copy.triggered.connect(self._copy_path)
         menu.addSeparator()
         delete = menu.addAction("Delete")
         delete.setEnabled(not self.pending)
@@ -3125,6 +3128,9 @@ class ClipRow(QWidget):
             subprocess.Popen(explorer_select_args(self.path))
         except Exception as e:
             self.open_failed.emit(str(e))
+
+    def _copy_path(self):
+        QApplication.clipboard().setText(str(self.path))
 
     def _trim(self):
         if self.pending or self.shot or self._trim_done is None:

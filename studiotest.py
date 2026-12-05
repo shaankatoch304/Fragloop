@@ -487,7 +487,8 @@ def test_pending_context_menu(root):
     row = row_for(part)
     actions = row.context_menu().actions()
     labels = [a.text() for a in actions if not a.isSeparator()]
-    check(labels == ["Play", "Trim…", "Open file location", "Delete"],
+    check(labels == ["Play", "Trim…", "Open file location", "Copy file path",
+                     "Delete"],
           f"context menu actions {labels!r}")
     check(not any(a.isEnabled() for a in actions if not a.isSeparator()),
           "saving clip offered actions")
@@ -508,6 +509,22 @@ def test_pending_context_menu(root):
           "finished clip lost Open file location")
     final_row.close()
     final_row.deleteLater()
+    app.processEvents()
+
+
+def test_copy_path(root):
+    path = root / "copy me.mp4"
+    path.write_bytes(b"x")
+    row = row_for(path)
+    actions = row.context_menu().actions()
+    copy = next((a for a in actions if a.text() == "Copy file path"), None)
+    check(copy is not None, "context menu lost Copy file path")
+    QApplication.clipboard().clear()
+    copy.trigger()
+    check(QApplication.clipboard().text() == str(path),
+          f"clipboard {QApplication.clipboard().text()!r} != {str(path)!r}")
+    row.close()
+    row.deleteLater()
     app.processEvents()
 
 
@@ -1795,7 +1812,8 @@ def main():
              test_filename_is_plain_text,
              test_pending_rows, test_pending_finishes, test_library_sort,
              test_screenshot_parts_stay_hidden, test_image_caps,
-             test_pending_context_menu, test_quit_waits_for_save,
+             test_pending_context_menu, test_copy_path,
+             test_quit_waits_for_save,
              test_open_log, test_folder_menu_action,
              test_prune_cleans_stale_temp_files,
              test_manual_audio_anchor, test_manual_audio_keep,
