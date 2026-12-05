@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- The uninstaller now stops the app, removes its program folder, app data,
+- The uninstaller now stops the app, removes its program files, app data,
   settings, autostart and shortcuts, and optionally deletes
-  `Videos\Fragloop`. The portable build includes `Uninstall.bat`.
-  `Videos\Captures` is left alone because Xbox Game Bar shares it.
+  `Videos\Fragloop`. The portable build includes `Uninstall.bat`, which removes
+  only Fragloop's own files. `Videos\Captures` is left alone because Xbox Game
+  Bar shares it.
 - Frame decoding is capped at 2160 px tall (and cached stills are size
   checked), so a clip with a crafted extreme aspect ratio cannot exhaust
   memory when the library, a filmstrip or the trim preview opens it.
