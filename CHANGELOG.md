@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Clip rows now work from the keyboard: Tab reaches a row, Enter or Space
+  opens it, Delete removes it (with the usual confirmation), and a focus ring
+  shows the selection. Screen readers get names for the titlebar, Preferences,
+  folder and trim controls. Older clips show their date, the empty library
+  lists the capture hotkeys, F5 rescans, the context menu can copy a clip's
+  path, and a failed delete explains why instead of failing silently.
 - The uninstaller now stops the app, removes its program files, app data,
   settings, autostart and shortcuts, and optionally deletes
   `Videos\Fragloop`. The portable build includes `Uninstall.bat`, which removes
