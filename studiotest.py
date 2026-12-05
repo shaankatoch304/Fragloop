@@ -516,6 +516,27 @@ def test_pending_context_menu(root):
     app.processEvents()
 
 
+def test_keyboard_open(root):
+    opened = []
+    original = studio.os.startfile
+    studio.os.startfile = lambda path: opened.append(path)
+    try:
+        for key, name in ((Qt.Key_Return, "enter.mp4"),
+                          (Qt.Key_Space, "space.mp4")):
+            path = root / name
+            path.write_bytes(b"x")
+            row = row_for(path)
+            row.setFocus()
+            QTest.keyClick(row, key)
+            check(wait_for(lambda: path in opened),
+                  f"{key} did not open the clip")
+            row.close()
+            row.deleteLater()
+            app.processEvents()
+    finally:
+        studio.os.startfile = original
+
+
 def test_copy_path(root):
     path = root / "copy me.mp4"
     path.write_bytes(b"x")
@@ -1816,7 +1837,7 @@ def main():
              test_filename_is_plain_text,
              test_pending_rows, test_pending_finishes, test_library_sort,
              test_screenshot_parts_stay_hidden, test_image_caps,
-             test_pending_context_menu, test_copy_path,
+             test_pending_context_menu, test_keyboard_open, test_copy_path,
              test_quit_waits_for_save,
              test_open_log, test_folder_menu_action,
              test_prune_cleans_stale_temp_files,
