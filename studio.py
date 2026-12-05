@@ -3415,6 +3415,8 @@ class Studio(QMainWindow):
             self.count.setText("")
 
     def closeEvent(self, event):
+        if self.settings_dialog is not None:
+            self.settings_dialog.close()
         if self.settings.value("remember_geometry", True, bool):
             self.settings.setValue("geometry", self.saveGeometry())
         super().closeEvent(event)
