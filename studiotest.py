@@ -972,6 +972,19 @@ def test_preferences_escape(root):
         studio.mic_devices = original
 
 
+def test_clip_date(root):
+    now = time.mktime((2026, 12, 5, 18, 0, 0, 0, 0, -1))
+    today = time.mktime((2026, 12, 5, 9, 15, 0, 0, 0, -1))
+    yesterday = time.mktime((2026, 12, 4, 9, 15, 0, 0, 0, -1))
+    last_year = time.mktime((2025, 12, 5, 9, 15, 0, 0, 0, -1))
+    check(studio.when_text(today, now) == "09:15",
+          f"today {studio.when_text(today, now)!r}")
+    check(studio.when_text(yesterday, now) == "4 Dec 09:15",
+          f"yesterday {studio.when_text(yesterday, now)!r}")
+    check(studio.when_text(last_year, now) == "5 Dec 2025 09:15",
+          f"last year {studio.when_text(last_year, now)!r}")
+
+
 def test_missing_clip_mtime(root):
     missing = root / "already-gone.mp4"
     check(studio.file_mtime(missing) == 0.0,
@@ -1794,7 +1807,7 @@ def main():
              test_log_rotation, test_zero_size_text,
              test_folder_open_failure_is_reported,
              test_bitrate_estimate, test_bitrate_debounce,
-             test_preferences_escape,
+             test_preferences_escape, test_clip_date,
              test_missing_clip_mtime,
              test_concat_quoting, test_explorer_select_args,
              test_frame_size_caps, test_pillow_security_floor,

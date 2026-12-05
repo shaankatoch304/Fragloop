@@ -712,6 +712,23 @@ def size_text(n):
     return f"{max(1, round(n / 2**10))} KB"
 
 
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def when_text(stamp, now=None):
+    """A short local time; add the date once the clip is not from today."""
+    then = time.localtime(stamp)
+    current = time.localtime(now) if now is not None else time.localtime()
+    clock = f"{then.tm_hour:02d}:{then.tm_min:02d}"
+    if (then.tm_year, then.tm_yday) == (current.tm_year, current.tm_yday):
+        return clock
+    day = f"{then.tm_mday} {MONTHS[then.tm_mon - 1]}"
+    if then.tm_year == current.tm_year:
+        return f"{day} {clock}"
+    return f"{day} {then.tm_year} {clock}"
+
+
 def file_mtime(path):
     """The mtime, or 0 when the file vanished between listing and refresh."""
     try:
@@ -2917,7 +2934,7 @@ class ClipRow(QWidget):
         meta.setObjectName("clipMeta")
         meta.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         st = path.stat()
-        when = time.strftime("%H:%M", time.localtime(st.st_mtime))
+        when = when_text(st.st_mtime)
         size = size_text(st.st_size)
         label = ("Screenshot" if self.shot else
                  "Replay" if self.buffer else "Recording")
