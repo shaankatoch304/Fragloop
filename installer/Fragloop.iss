@@ -68,7 +68,7 @@ begin
   if UninstallSilent then
     DeleteRecordings := False
   else
-    DeleteRecordings := MsgBox('Also delete your Fragloop recordings, screenshots and replay buffer?' + #13#10 + #13#10 + 'Choose No to keep the files in Videos\Fragloop.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+    DeleteRecordings := MsgBox('Also delete your Fragloop recordings, screenshots and saved replay clips?' + #13#10 + #13#10 + 'Choose No to keep the files in Videos\Fragloop. App data and settings are removed either way.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
