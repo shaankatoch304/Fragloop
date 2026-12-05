@@ -938,6 +938,16 @@ def test_preferences_escape(root):
             "Open Screenshots folder", "Open Replay buffer folder",
             "Open Recordings folder", "Open Buffer cache folder"},
               f"ambiguous Open buttons: {[b.accessibleName() for b in opens]!r}")
+        for control, name in (
+                (dialog.replay, "Replay buffer length"),
+                (dialog.bitrate, "Video bitrate"),
+                (dialog.mic, "Microphone input"),
+                (dialog.opacity, "Panel opacity"),
+                (dialog.sort, "Sort order")):
+            check(control.accessibleName() == name,
+                  f"control name {control.accessibleName()!r} != {name!r}")
+            check(control.accessibleDescription(),
+                  f"{name} has no accessible description")
         dialog.bitrate.setValue(120)
         dialog.bitrate_timer.stop()
         dialog.save_bitrate()

@@ -1137,6 +1137,7 @@ class Settings(QDialog):
         self.replay.setSingleStep(1)
         self.replay.setPageStep(30)
         self.replay.setAccessibleName("Replay buffer length")
+        self.replay.setAccessibleDescription("1 to 15 minutes")
         value = self.studio.replay_seconds
         self.replay.setValue(value)
         self.replay_value.setText(replay_label(value))
@@ -1175,6 +1176,8 @@ class Settings(QDialog):
         self.bitrate.setSingleStep(5)
         self.bitrate.setPageStep(10)
         self.bitrate.setAccessibleName("Video bitrate")
+        self.bitrate.setAccessibleDescription(
+            "20 to 200 megabits per second")
         try:
             value = int(self.studio.settings.value("video_bitrate", 80))
         except (TypeError, ValueError):
@@ -1214,6 +1217,8 @@ class Settings(QDialog):
         row.addStretch(1)
         self.mic = Combo()
         self.mic.setAccessibleName("Microphone input")
+        self.mic.setAccessibleDescription(
+            "Off, system default or a microphone")
         self.mic.setMaximumWidth(320)
         self.mic.currentIndexChanged.connect(self.on_mic)
         row.addWidget(self.mic)
@@ -1277,6 +1282,8 @@ class Settings(QDialog):
 
         self.opacity = QSlider(Qt.Horizontal)
         self.opacity.setRange(75, 100)
+        self.opacity.setAccessibleName("Panel opacity")
+        self.opacity.setAccessibleDescription("75 to 100 percent")
         value = int(self.studio.settings.value("opacity", 95))
         self.opacity.setValue(value)
         self.opacity_value.setText(f"{value}%")
@@ -1301,6 +1308,8 @@ class Settings(QDialog):
         row.addWidget(label)
         row.addStretch(1)
         self.sort = Combo()
+        self.sort.setAccessibleName("Sort order")
+        self.sort.setAccessibleDescription("Newest first or oldest first")
         self.sort.addItems(["Newest first", "Oldest first"])
         self.sort.setCurrentIndex(
             0 if self.studio.settings.value("sort_newest", True, bool) else 1)
