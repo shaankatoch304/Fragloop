@@ -30,7 +30,7 @@ if ([string]::IsNullOrWhiteSpace($AppDir)) { $AppDir = (Get-Location).Path }
 $AppDir = $AppDir.TrimEnd('\')
 
 if (-not $Installed -and -not $DryRun -and (Test-Path -LiteralPath (Join-Path $AppDir 'unins000.exe'))) {
-    Write-Output 'Fragloop is installed. Use Settings > Apps > Fragloop > Uninstall instead.'
+    Write-Output 'Fragloop is installed. Use Settings > Apps > Installed apps > Fragloop > Uninstall instead.'
     if (-not $Yes) { Read-Host 'Press Enter to close' | Out-Null }
     exit 1
 }
