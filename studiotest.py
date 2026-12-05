@@ -80,6 +80,8 @@ def test_types_and_labels(root):
         check(row.accessibleName() == f"{label}: {name}",
               f"{name}: accessible name {row.accessibleName()!r}")
         check(row.accessibleDescription(), f"{name}: no accessible description")
+        check(row.focusPolicy() == Qt.StrongFocus,
+              f"{name}: row cannot be reached from the keyboard")
         row.close()
         row.deleteLater()
     app.processEvents()
@@ -370,6 +372,8 @@ def test_pending_rows(root):
     finally:
         studio.thumbnail = original_thumb
     check(row.pending, "part row not marked as saving")
+    check(row.focusPolicy() == Qt.NoFocus,
+          "a saving row can be focused")
     check(not calls, "pending row spent time on a thumbnail")
     meta = row.findChild(QLabel, "clipMeta")
     check(meta is not None and "Saving" in meta.text(),

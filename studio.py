@@ -2886,6 +2886,7 @@ class ClipRow(QWidget):
         self.setFixedHeight(THUMB_H + 20)
         self.setCursor(Qt.ArrowCursor if self.pending
                        else Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus if self.pending else Qt.StrongFocus)
 
         self._opened_at = 0.0
         self._hover = 0.0
