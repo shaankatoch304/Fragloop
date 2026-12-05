@@ -25,9 +25,9 @@ Choose **More info → Run anyway**.
 
 ## Uninstall
 
-Run the setup's uninstaller (Settings → Apps → Fragloop). It stops the app,
-removes the program folder, app data, settings, autostart and shortcuts, and
-asks whether to delete `Videos\Fragloop`. Clips in `Videos\Captures` are left
+Run the setup's uninstaller (Settings → Apps → Installed apps → Fragloop). It
+stops the app, removes the program files, app data, settings, autostart and
+shortcuts, and asks whether to delete `Videos\Fragloop`. Clips in `Videos\Captures` are left
 alone because Xbox Game Bar uses that folder too.
 
 The portable build includes `Uninstall.bat` in the Fragloop folder. For a
