@@ -2984,7 +2984,8 @@ class ClipRow(QWidget):
             self.setToolTip(f"{label}  ·  double-click to open")
             self.setAccessibleName(f"{label}: {path.name}")
             self.setAccessibleDescription(
-                f"{size}  ·  saved {when}  ·  Enter or Space to open")
+                f"{size}  ·  saved {when}  ·  Enter or Space to open, "
+                "Delete to remove")
         lay.addWidget(tag, 0, Qt.AlignTop)
         lay.addWidget(badge, 0, Qt.AlignTop)
 
@@ -3155,11 +3156,15 @@ class ClipRow(QWidget):
             pass  # the window is closing
 
     def keyPressEvent(self, event):
-        if (not self.pending and event.key() in
-                (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space)):
-            self._open()
-            event.accept()
-            return
+        if not self.pending:
+            if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+                self._open()
+                event.accept()
+                return
+            if event.key() == Qt.Key_Delete:
+                self._delete()
+                event.accept()
+                return
         super().keyPressEvent(event)
 
     def mouseDoubleClickEvent(self, event):
