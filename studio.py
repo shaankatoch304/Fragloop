@@ -3045,7 +3045,12 @@ class ClipRow(QWidget):
         if recycle(self.path):
             self._on_delete()
         else:
-            self.setToolTip("Could not delete - is the clip open in a player?")
+            box = QMessageBox(QMessageBox.Warning, "Could not delete",
+                              f"{self.path.name}\n\n"
+                              "It may be open in another app. Close it and try "
+                              "again.", QMessageBox.Ok, self)
+            box.setTextFormat(Qt.PlainText)
+            box.exec()
 
     def context_menu(self):
         menu = QMenu(self)

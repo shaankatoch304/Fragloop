@@ -222,6 +222,46 @@ def test_failed_open_reports_on_ui_thread(root):
     app.processEvents()
 
 
+def test_delete_failure_is_reported(root):
+    folder = root / "delete-failure"
+    folder.mkdir()
+    path = folder / "busy.mp4"
+    path.write_bytes(b"x")
+    row = row_for(path)
+    seen = {}
+
+    class Box:
+        Warning = studio.QMessageBox.Warning
+        Ok = studio.QMessageBox.Ok
+
+        def __init__(self, icon, title, text, buttons, parent=None):
+            seen["title"] = title
+            seen["text"] = text
+
+        def setTextFormat(self, fmt):
+            pass
+
+        def exec(self):
+            pass
+
+    original_recycle = studio.recycle
+    original_box = studio.QMessageBox
+    studio.recycle = lambda path: False
+    studio.QMessageBox = Box
+    try:
+        row._delete()
+    finally:
+        studio.recycle = original_recycle
+        studio.QMessageBox = original_box
+    check(seen.get("title") == "Could not delete",
+          f"delete failure title {seen.get('title')!r}")
+    check("busy.mp4" in seen.get("text", ""),
+          f"delete failure did not name the clip: {seen.get('text')!r}")
+    row.close()
+    row.deleteLater()
+    app.processEvents()
+
+
 def test_library_filter(root):
     names = ["shot.png", "clip_replay.mp4", "clip.mp4", "clip.mkv",
              "old.part.png", "new.part.mp4", "notes.txt"]
@@ -1702,6 +1742,7 @@ def main():
     tests = [test_types_and_labels, test_thumbnail_loading_is_async,
              test_animations,
              test_open_does_not_block, test_failed_open_reports_on_ui_thread,
+             test_delete_failure_is_reported,
              test_library_filter, test_library_scans_capture_folders,
              test_filename_is_plain_text,
              test_pending_rows, test_pending_finishes, test_library_sort,
