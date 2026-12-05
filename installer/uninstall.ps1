@@ -149,7 +149,6 @@ Remove-Path $DataDir 'app data'
 Remove-RegistryKey $SettingsKey
 Remove-RunValue
 Remove-Path $StartMenuLnk 'Start menu shortcut'
-Remove-Path (Join-Path (Split-Path -Parent $StartMenuLnk) 'Fragloop') 'Start menu folder'
 Remove-Path (Join-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs') 'Fragloop') 'Start menu group'
 Remove-Path $DesktopLnk 'desktop shortcut'
 if ($env:PUBLIC) {
