@@ -1,4 +1,4 @@
-# Remove Fragloop: the app folder, its data, settings and shortcuts.
+# Remove Fragloop: its app files, data, settings and shortcuts.
 #
 # Run Uninstall.bat in the Fragloop folder, or:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1
@@ -216,5 +216,7 @@ if ($failed.Count -gt 0) {
         Read-Host 'Press Enter to close' | Out-Null
     }
     if (-not $Installed) { exit 1 }
+    Show-Action 'Finished with errors.'
+    exit 0
 }
 Show-Action 'Done.'
