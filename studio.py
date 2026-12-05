@@ -3198,6 +3198,7 @@ class Studio(QMainWindow):
             btn = CloseDot(self) if name == "winbtnClose" else QPushButton(text)
             btn.setObjectName(name)
             btn.setToolTip(tip)
+            btn.setAccessibleName(tip)
             btn.setFixedSize(36, 32)
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(slot)
