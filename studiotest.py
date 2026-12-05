@@ -1291,6 +1291,19 @@ def test_trim(root):
         app.processEvents()
         check(split.windowTitle().endswith("clip.mkv"),
               f"trim title {split.windowTitle()!r}")
+        for control, name in (
+                (split.play, "Play or pause the selected range"),
+                (split.undo, "Undo trim edit"),
+                (split.redo, "Redo trim edit"),
+                (split.delete_btn, "Delete the dimmed side"),
+                (split.zoom_out, "Zoom out"),
+                (split.zoom, "Timeline zoom"),
+                (split.zoom_in, "Zoom in"),
+                (split.fit, "Fit the whole clip"),
+                (split.seek, "Preview position"),
+                (split.timeline, "Trim timeline")):
+            check(control.accessibleName() == name,
+                  f"trim control name {control.accessibleName()!r} != {name!r}")
         check(not split.delete_btn.isEnabled(),
               "Delete was enabled without a split")
         split.timeline.set_playhead(30.0)
