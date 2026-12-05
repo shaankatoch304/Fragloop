@@ -82,6 +82,12 @@ def test_types_and_labels(root):
         check(row.accessibleDescription(), f"{name}: no accessible description")
         check(row.focusPolicy() == Qt.StrongFocus,
               f"{name}: row cannot be reached from the keyboard")
+        row.setFocus()
+        app.processEvents()
+        check(row._focus_ring.isVisible(), f"{name}: no visible focus ring")
+        row.clearFocus()
+        app.processEvents()
+        check(not row._focus_ring.isVisible(), f"{name}: focus ring did not hide")
         row.close()
         row.deleteLater()
     app.processEvents()

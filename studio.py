@@ -155,6 +155,11 @@ QWidget#shotRow, QWidget#bufferRow, QWidget#recordRow {
     background: transparent;
     border: none;
 }
+QFrame#clipFocus {
+    background: transparent;
+    border: 1px solid #59647a;
+    border-radius: 16px;
+}
 QWidget#shotWash {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
         stop:0 rgba(255, 216, 140, 0.11),
@@ -3006,6 +3011,10 @@ class ClipRow(QWidget):
             remove.setToolTip("Available when the save finishes")
         lay.addWidget(remove)
         self._wash.lower()
+        self._focus_ring = QFrame(self)
+        self._focus_ring.setObjectName("clipFocus")
+        self._focus_ring.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._focus_ring.hide()
 
         if not self.pending:
             loader = thumbnail_loader()
@@ -3036,7 +3045,19 @@ class ClipRow(QWidget):
 
     def resizeEvent(self, event):
         self._wash.setGeometry(self.rect())
+        self._focus_ring.setGeometry(self.rect())
         super().resizeEvent(event)
+
+    def focusInEvent(self, event):
+        if not self.pending:
+            self._focus_ring.setGeometry(self.rect())
+            self._focus_ring.show()
+            self._focus_ring.raise_()
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event):
+        self._focus_ring.hide()
+        super().focusOutEvent(event)
 
     def enterEvent(self, event):
         self._animate_hover(1.0)
