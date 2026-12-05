@@ -15,8 +15,11 @@ foreach ($file in 'version_info.txt', 'installer\Fragloop.iss') {
     }
 }
 
-Get-Process Fragloop -ErrorAction SilentlyContinue | Stop-Process -Force
-Get-Process ffmpeg -ErrorAction SilentlyContinue | Stop-Process -Force
+# Only stop this checkout's processes; other Fragloop/ffmpeg instances are
+# unrelated and may belong to the user or another build.
+Get-Process Fragloop, ffmpeg -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -like "$root\dist\Fragloop\*" } |
+    Stop-Process -Force
 Start-Sleep -Seconds 2
 
 python -m PyInstaller --noconfirm Fragloop.spec
