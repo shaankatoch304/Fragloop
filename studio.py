@@ -3207,6 +3207,8 @@ class Studio(QMainWindow):
         self.settings_dialog = None
         self.settings_shortcut = QShortcut(QKeySequence("Ctrl+,"), self)
         self.settings_shortcut.activated.connect(self.open_settings)
+        self.refresh_shortcut = QShortcut(QKeySequence("F5"), self)
+        self.refresh_shortcut.activated.connect(self.refresh)
         QApplication.instance().installEventFilter(self)
 
         root = Panel()
