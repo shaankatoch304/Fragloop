@@ -23,6 +23,23 @@ Prebuilt Windows builds are on the [Releases](https://github.com/shaankatoch304/
 The builds are unsigned, so SmartScreen may show "Windows protected your PC".
 Choose **More info → Run anyway**.
 
+## Uninstall
+
+Run the setup's uninstaller (Settings → Apps → Fragloop). It stops the app,
+removes the program folder, app data, settings, autostart and shortcuts, and
+asks whether to delete `Videos\Fragloop`. Clips in `Videos\Captures` are left
+alone because Xbox Game Bar uses that folder too.
+
+The portable build includes `Uninstall.bat` in the Fragloop folder. For a
+silent cleanup:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1 -Yes -KeepRecordings
+```
+
+Add `-RemoveRecordings` to delete the videos too, or `-DryRun` to preview the
+cleanup.
+
 ## Features
 
 - **Runs on any Windows GPU** — Desktop Duplication (`ddagrab`) feeds NVENC on

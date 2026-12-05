@@ -45,9 +45,34 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Fragloop"; ValueData: """{app}\{#MyAppExeName}"" --engine"; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKCU; Subkey: "Software\Fragloop"; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#MyAppExeName} /F"; Flags: runhidden; RunOnceId: "StopFragloop"
+Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#MyAppExeName} /F /T"; Flags: runhidden; RunOnceId: "StopFragloop"
+; Keep videos here; CurUninstallStepChanged deletes them after the prompt.
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall.ps1"" -Installed -Yes -KeepRecordings"; Flags: runhidden; RunOnceId: "CleanupFragloop"
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{localappdata}\Fragloop"
+
+[Code]
+var
+  DeleteRecordings: Boolean;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  if UninstallSilent then
+    DeleteRecordings := False
+  else
+    DeleteRecordings := MsgBox('Also delete your Fragloop recordings, screenshots and replay buffer?' + #13#10 + #13#10 + 'Choose No to keep the files in Videos\Fragloop.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usPostUninstall) and DeleteRecordings then
+    DelTree(ExpandConstant('{userprofile}\Videos\Fragloop'), True, True, True);
+end;

@@ -22,6 +22,7 @@ Start-Sleep -Seconds 2
 python -m PyInstaller --noconfirm Fragloop.spec
 if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed' }
 Copy-Item ffmpeg.exe, ffprobe.exe dist\Fragloop\ -Force
+Copy-Item installer\uninstall.ps1, installer\Uninstall.bat dist\Fragloop\ -Force
 
 $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
 if (-not $iscc) {

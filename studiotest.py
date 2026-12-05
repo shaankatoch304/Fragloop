@@ -3,6 +3,7 @@
 Run: python studiotest.py
 """
 import os
+import subprocess
 import tempfile
 import threading
 import time
@@ -1584,6 +1585,119 @@ def test_pcm_tail_cuts(root):
         recorder.BUFFER_DIR = original
 
 
+def test_uninstall(root):
+    if os.name != "nt":
+        return
+    powershell = (Path(os.environ.get("SystemRoot", r"C:\Windows"))
+                  / "System32" / "WindowsPowerShell" / "v1.0"
+                  / "powershell.exe")
+    if not powershell.exists():
+        return
+    script = Path(__file__).with_name("installer") / "uninstall.ps1"
+    base = root / "uninstall check"
+    app_dir = base / "app folder"
+    data_dir = base / "data folder"
+    media_dir = base / "media folder"
+    start_lnk = base / "start menu" / "Fragloop.lnk"
+    desktop_lnk = base / "desktop" / "Fragloop.lnk"
+    for folder in (app_dir, data_dir, media_dir, start_lnk.parent,
+                   desktop_lnk.parent):
+        folder.mkdir(parents=True, exist_ok=True)
+    (app_dir / "Fragloop.exe").write_bytes(b"exe")
+    (data_dir / "recorder.log").write_text("log")
+    (media_dir / "clip.mp4").write_bytes(b"clip")
+    part = media_dir / "clip.part.mp4"
+    part.write_bytes(b"part")
+    start_lnk.write_bytes(b"lnk")
+    desktop_lnk.write_bytes(b"lnk")
+    (app_dir / "ffmpeg.exe").write_bytes(b"exe")
+    (app_dir / "ffprobe.exe").write_bytes(b"exe")
+    (app_dir / "uninstall.ps1").write_text("# dummy")
+    (app_dir / "Uninstall.bat").write_text("@echo off")
+    internal = app_dir / "_internal"
+    internal.mkdir()
+    (internal / "python312.dll").write_bytes(b"dll")
+    (app_dir / "keep.txt").write_text("keep")
+    profile = base / "profile"
+    profile.mkdir()
+    child_env = dict(os.environ)
+    for name in ("APPDATA", "LOCALAPPDATA", "USERPROFILE", "PUBLIC"):
+        child_env[name] = str(profile)
+
+    def run_uninstall(*switches, dry_run=True):
+        args = [str(powershell), "-NoProfile", "-ExecutionPolicy", "Bypass",
+                "-File", str(script),
+                "-AppDir", str(app_dir),
+                "-DataDir", str(data_dir),
+                "-MediaDir", str(media_dir),
+                "-SettingsKey", r"HKCU:\Software\FragloopUninstallCheck",
+                "-RunKey", r"HKCU:\Software\FragloopUninstallCheck\Run",
+                "-RunValue", "Fragloop",
+                "-StartMenuLnk", str(start_lnk),
+                "-DesktopLnk", str(desktop_lnk)]
+        if dry_run:
+            args.append("-DryRun")
+        args.extend(switches)
+        return subprocess.run(args, capture_output=True, text=True,
+                              timeout=60, env=child_env)
+
+    removed = run_uninstall("-RemoveRecordings")
+    check(removed.returncode == 0,
+          f"uninstall dry run failed: {removed.stderr}")
+    for expected in (
+        f"Would remove app data: {data_dir}",
+        f"Would remove Start menu shortcut: {start_lnk}",
+        f"Would remove desktop shortcut: {desktop_lnk}",
+        f"Would remove recordings and screenshots: {media_dir}",
+        f"Would remove app files: {app_dir}",
+        "Done.",
+    ):
+        check(expected in removed.stdout,
+              f"uninstall dry run missed: {expected}\n{removed.stdout}")
+    check((data_dir / "recorder.log").exists(),
+          "dry run deleted app data")
+    check((media_dir / "clip.mp4").exists(),
+          "dry run deleted recordings")
+    check((app_dir / "Fragloop.exe").exists(),
+          "dry run deleted the app")
+
+    kept = run_uninstall("-KeepRecordings")
+    check(kept.returncode == 0,
+          f"uninstall keep run failed: {kept.stderr}")
+    check(f"Keeping recordings and screenshots: {media_dir}" in kept.stdout,
+          f"uninstall did not keep recordings\n{kept.stdout}")
+    check(f"Would remove leftover: {part}" in kept.stdout,
+          f"uninstall did not clean a part file\n{kept.stdout}")
+    check(part.exists(), "dry run deleted a part file")
+    check((media_dir / "clip.mp4").exists(),
+          "dry run deleted a kept recording")
+
+    live = run_uninstall("-Yes", "-KeepRecordings",
+                         "-ProcessName", "FragloopUninstallCheck",
+                         dry_run=False)
+    check(live.returncode == 0,
+          f"uninstall run failed: {live.stderr}\n{live.stdout}")
+    check(f"Removed app data: {data_dir}" in live.stdout,
+          f"uninstall did not remove app data\n{live.stdout}")
+    check(not data_dir.exists(), "uninstall left app data")
+    check(not part.exists(), "uninstall left a part file")
+    check((media_dir / "clip.mp4").exists(),
+          "uninstall deleted kept recordings")
+    check(not start_lnk.exists(), "uninstall left the Start menu shortcut")
+    check(not desktop_lnk.exists(), "uninstall left the desktop shortcut")
+    check("The Fragloop files will be removed after this window closes"
+          in live.stdout, f"uninstall did not schedule the app removal\n{live.stdout}")
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and (
+            (app_dir / "Fragloop.exe").exists() or internal.exists()):
+        time.sleep(0.1)
+    check(not (app_dir / "Fragloop.exe").exists(),
+          "uninstall left Fragloop.exe")
+    check(not internal.exists(), "uninstall left _internal")
+    check((app_dir / "keep.txt").exists(),
+          "uninstall deleted an unrelated file")
+
+
 def main():
     tests = [test_types_and_labels, test_thumbnail_loading_is_async,
              test_animations,
@@ -1614,7 +1728,7 @@ def main():
              test_keyframe_args,
              test_closed_segments,
              test_audio_args, test_pcm_tail, test_audio_cut_ranges,
-             test_pcm_tail_cuts]
+             test_pcm_tail_cuts, test_uninstall]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
