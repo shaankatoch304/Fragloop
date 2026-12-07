@@ -29,7 +29,7 @@ time.sleep(1)
 recorder._buffer_stop_all()
 time.sleep(3)
 
-out = sorted(recorder.OUT_DIR.glob("*_replay.mp4"))[-1]
+out = sorted(recorder.REPLAY_DIR.glob("*_replay.mp4"))[-1]
 print("file:", out.name, out.stat().st_size, "bytes")
 print(subprocess.run(
     [str(recorder.FFPROBE), "-v", "error", "-count_frames", "-show_entries",
