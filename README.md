@@ -1,7 +1,12 @@
 # Fragloop
 
+[![checks](https://github.com/shaankatoch304/Fragloop/actions/workflows/checks.yml/badge.svg)](https://github.com/shaankatoch304/Fragloop/actions/workflows/checks.yml)
+
 GPU-direct game clip recorder for Windows, with a replay buffer you can set
 from 1 to 15 minutes.
+
+**Status: beta.** NVIDIA and Intel paths are hardware-tested; AMD support is
+implemented but not verified on an AMD machine.
 
 ![Fragloop Studio](docs/screenshot.png)
 
@@ -14,9 +19,9 @@ and `Alt+F` saves a PNG screenshot.
 
 Prebuilt Windows builds are on the [Releases](https://github.com/shaankatoch304/Fragloop/releases) page.
 
-- **Setup (recommended)** — `Fragloop-0.4.3-win64-setup.exe`: per-user install,
+- **Setup (recommended)** — `Fragloop-0.4.4-win64-setup.exe`: per-user install,
   Start menu shortcut, optional autostart.
-- **Portable** — `Fragloop-0.4.3-win64-portable.zip`: extract anywhere and run
+- **Portable** — `Fragloop-0.4.4-win64-portable.zip`: extract anywhere and run
   `Fragloop.exe`.
 - **Checksums** — `SHA256SUMS.txt` lists the hashes of both builds.
 
@@ -27,8 +32,8 @@ Choose **More info → Run anyway**.
 
 Run the setup's uninstaller (Settings → Apps → Installed apps → Fragloop). It
 stops the app, removes the program files, app data, settings, autostart and
-shortcuts, and asks whether to delete `Videos\Fragloop`. Clips in `Videos\Captures` are left
-alone because Xbox Game Bar uses that folder too.
+shortcuts, and asks whether to delete `Videos\Fragloop`. Clips in
+`Videos\Captures` are left alone because Xbox Game Bar uses that folder too.
 
 The portable build includes `Uninstall.bat` in the Fragloop folder. It removes
 only Fragloop's own files, so a shared extraction folder is safe. For a silent
@@ -87,6 +92,10 @@ cleanup.
   again. Tab reaches a clip, Enter or Space opens it, and Delete removes it.
 - **MP4 (10-bit HEVC + AAC)** — roughly half the H.264 size at the same
   quality. Windows needs the free HEVC Video Extension (or VLC/MPC) to play it.
+
+## Trim editor
+
+![Fragloop trim editor](docs/trim.png)
 
 ## Requirements
 
@@ -216,7 +225,7 @@ version_info.txt  Windows version resource for Fragloop.exe
 installer/        Inno Setup script
 scripts/          release build script
 icon.ico          application icon
-docs/             README screenshot
+docs/             README screenshots
 selftest.py       headless recording smoke test
 buftest.py        headless buffer smoke test
 studiotest.py     headless Studio row and library checks
@@ -232,8 +241,8 @@ than a public issue.
 
 ## License
 
-Source is closed; all rights reserved. Compiled builds may be shared free of
-charge for personal use. See [LICENSE](LICENSE).
+Source is available to read; all rights reserved. Compiled builds may be shared
+free of charge for personal use. See [LICENSE](LICENSE).
 
 ffmpeg is not included in this repository. Bundled builds ship FFmpeg under
 GPLv3; see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). If you

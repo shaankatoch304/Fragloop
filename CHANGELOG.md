@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.4 - 2026-12-07
+
 - Clip rows now work from the keyboard: Tab reaches a row, Enter or Space
   opens it, Delete removes it (with the usual confirmation), and a focus ring
   shows the selection. Screen readers get names for the titlebar, Preferences,
@@ -13,6 +15,9 @@
   `Videos\Fragloop`. The portable build includes `Uninstall.bat`, which removes
   only Fragloop's own files. `Videos\Captures` is left alone because Xbox Game
   Bar shares it.
+- ffmpeg and ffprobe now accept only local file input, discard probe stderr
+  and time out a trim that stalls, so a crafted clip cannot hang the window or
+  feed an endless error log into memory.
 - Frame decoding is capped at 2160 px tall (and cached stills are size
   checked), so a clip with a crafted extreme aspect ratio cannot exhaust
   memory when the library, a filmstrip or the trim preview opens it.

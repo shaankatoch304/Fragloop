@@ -26,6 +26,7 @@ python -m PyInstaller --noconfirm Fragloop.spec
 if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed' }
 Copy-Item ffmpeg.exe, ffprobe.exe dist\Fragloop\ -Force
 Copy-Item installer\uninstall.ps1, installer\Uninstall.bat dist\Fragloop\ -Force
+Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.txt dist\Fragloop\ -Force
 
 $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
 if (-not $iscc) {
@@ -39,11 +40,15 @@ $stage = "release\Fragloop-$version-win64-portable"
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 Copy-Item dist\Fragloop\* $stage -Recurse -Force
-Copy-Item README.md, LICENSE $stage -Force
 
 $zip = "release\Fragloop-$version-win64-portable.zip"
 Remove-Item $zip -Force -ErrorAction SilentlyContinue
 Compress-Archive -Path "$stage\*" -DestinationPath $zip -CompressionLevel Optimal
+
+$hashes = Get-FileHash "release\Fragloop-$version-win64-setup.exe", $zip `
+    -Algorithm SHA256 |
+    ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" }
+Set-Content -Path release\SHA256SUMS.txt -Value $hashes -Encoding ascii
 
 Write-Host ''
 Write-Host 'Release artifacts:'
