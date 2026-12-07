@@ -1866,7 +1866,11 @@ def test_uninstall(root):
           f"uninstall keep run failed: {kept.stderr}")
     check(f"Keeping recordings and screenshots: {media_dir}" in kept.stdout,
           f"uninstall did not keep recordings\n{kept.stdout}")
-    check(f"Would remove leftover: {part}" in kept.stdout,
+    # PowerShell reports FullName in its long form even when TEMP used the 8.3
+    # name, so match the file's name rather than Python's spelling of the path.
+    check(any(line.startswith("Would remove leftover:")
+              and line.endswith(part.name)
+              for line in kept.stdout.splitlines()),
           f"uninstall did not clean a part file\n{kept.stdout}")
     check(part.exists(), "dry run deleted a part file")
     check((media_dir / "clip.mp4").exists(),
