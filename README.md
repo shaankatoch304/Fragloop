@@ -75,9 +75,11 @@ cleanup.
   follows the edge with a live Start/End + Length readout; press I / O to mark
   the playhead, with no typing. Play previews only the selection. Split at the
   playhead, then click the dimmed part to keep that side or press Delete to
-  drop it; Ctrl+Z undoes and Ctrl+Shift+Z redoes. Filmstrips are built in the
-  background when clips appear, so the editor opens ready. The range is
-  stream-copied, so nothing is re-encoded; cuts land on the nearest keyframe.
+  drop it; Ctrl+Z undoes and Ctrl+Shift+Z redoes. Add clip (A) queues the
+  current range, so one source can become several clips in a single session.
+  Filmstrips are built in the background when clips appear, so the editor opens
+  ready. Every range is stream-copied, so nothing is re-encoded; cuts land on
+  the nearest keyframe.
 - **Native window and tray** — a frameless, translucent clip library with
   thumbnails, clip count and total size, a preferences window for appearance,
   recording, clips and storage, and hotkeys that work while a game has focus.

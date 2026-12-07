@@ -49,10 +49,12 @@ APP_VERSION = "0.4.3"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
+TRIM_TIMEOUT = 600          # a stream copy must always finish or fail
 MAX_IMAGE_BYTES = 128 * 2**20
 MAX_IMAGE_PIXELS = 40_000_000
 MAX_FRAME_H = 2160          # a crafted aspect ratio must not allocate a giant frame
 PART_MAX_AGE = 30 * 60      # hide a .part left behind by a crashed save
+INPUT_PROTOCOLS = ("-protocol_whitelist", "file,pipe")  # no remote inputs
 
 QSS = """
 QMainWindow { background: transparent; }
@@ -302,7 +304,10 @@ QLabel#trimHint {
 
 
 def _run(args):
-    return subprocess.run(args, capture_output=True, text=True,
+    # Only stdout is read; discarding stderr stops a crafted file's error
+    # flood from growing memory without bound.
+    return subprocess.run(args, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True,
                           creationflags=subprocess.CREATE_NO_WINDOW,
                           timeout=PROBE_TIMEOUT)
 
@@ -323,8 +328,11 @@ def duration(path):
         return 0.0
     try:
         out = _run([str(FFPROBE), "-v", "error", "-show_entries",
-                    "format=duration", "-of", "csv=p=0", str(path)]).stdout
+                    "format=duration", "-of", "csv=p=0",
+                    *INPUT_PROTOCOLS, str(path)]).stdout
         value = float(out.strip())
+        if not math.isfinite(value) or value < 0:
+            value = 0.0
     except Exception:
         value = 0.0
     _durations[key] = value
@@ -336,7 +344,7 @@ def video_size(path):
     try:
         out = _run([str(FFPROBE), "-v", "error", "-select_streams", "v:0",
                     "-show_entries", "stream=width,height", "-of", "csv=p=0",
-                    str(path)]).stdout.strip()
+                    *INPUT_PROTOCOLS, str(path)]).stdout.strip()
         width, height = (int(part) for part in out.split(",")[:2])
         return (width, height) if width > 0 and height > 0 else (0, 0)
     except Exception:
@@ -397,7 +405,7 @@ def trim_path(path):
 def trim_args(src, start, end, out, codec="hevc"):
     """Stream-copy `src[start:end]`; copying keeps the original quality."""
     args = [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
-            "-ss", f"{start:.3f}", "-i", str(src)]
+            "-ss", f"{start:.3f}", *INPUT_PROTOCOLS, "-i", str(src)]
     if end is not None:
         args += ["-t", f"{end - start:.3f}"]
     args += ["-map", "0:v:0", "-map", "0:a?", "-c", "copy"]
@@ -407,21 +415,26 @@ def trim_args(src, start, end, out, codec="hevc"):
     return args
 
 
-# shortcut: the trim editor keeps one range per export; removing a middle
-# section needs two stream-copy segments joined, so it is not offered yet.
+# shortcut: a saved clip is one contiguous stream-copied range; excising a
+# middle section into a single joined file is not offered yet.
 def trim_clip(src, start, end, out):
     """Save the range as `out` without re-encoding; None when it failed."""
+    if not math.isfinite(start) or start < 0:
+        return None
+    if end is not None and (not math.isfinite(end) or end <= start):
+        return None
     part = out.with_name(out.stem + ".part.mp4")
     try:
         codec = _run([str(FFPROBE), "-v", "error", "-select_streams", "v:0",
                       "-show_entries", "stream=codec_name", "-of", "csv=p=0",
-                      str(src)]).stdout.strip()
+                      *INPUT_PROTOCOLS, str(src)]).stdout.strip()
     except Exception:
         codec = ""
     try:
         r = subprocess.run(trim_args(src, start, end, part, codec),
-                           creationflags=subprocess.CREATE_NO_WINDOW)
-    except OSError:
+                           creationflags=subprocess.CREATE_NO_WINDOW,
+                           timeout=TRIM_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
         return None
     if r.returncode == 0 and part.exists() and part.stat().st_size > 0:
         try:
@@ -436,12 +449,23 @@ def trim_clip(src, start, end, out):
     return None
 
 
+def trim_clip_ranges(src, ranges):
+    """Save every range as its own file; return the paths that succeeded."""
+    saved = []
+    for start, end in ranges:
+        got = trim_clip(src, start, end, trim_path(src))
+        if got is not None:
+            saved.append(got)
+    return saved
+
+
 def extract_frame(path, seconds, width):
     """One accurate frame at `seconds`, scaled to `width`; None on failure."""
     try:
         r = subprocess.run(
             [str(FFMPEG), "-hide_banner", "-loglevel", "error",
-             "-ss", f"{max(0.0, float(seconds)):.3f}", "-i", str(path),
+             "-ss", f"{max(0.0, float(seconds)):.3f}",
+             *INPUT_PROTOCOLS, "-i", str(path),
              "-frames:v", "1", "-an", "-sn",
              "-vf", f"scale={int(width)}:{MAX_FRAME_H}:"
                     "force_original_aspect_ratio=decrease,format=rgb24",
@@ -579,7 +603,8 @@ def thumbnail(path):
         ss = max(1.0, dur * 0.1) if dur else 1.0
         try:
             _run([str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
-                  "-ss", f"{ss:.2f}", "-i", str(path), "-frames:v", "1",
+                  "-ss", f"{ss:.2f}", *INPUT_PROTOCOLS, "-i", str(path),
+                  "-frames:v", "1",
                   "-vf", f"scale={THUMB_W * 2}:{MAX_FRAME_H}:"
                          "force_original_aspect_ratio=decrease",
                   str(dest)])
@@ -1746,7 +1771,8 @@ class _Player(QObject):
         try:
             proc = subprocess.Popen(
                 [str(FFMPEG), "-hide_banner", "-loglevel", "error",
-                 "-ss", f"{max(0.0, seconds):.3f}", "-i", str(self.path),
+                 "-ss", f"{max(0.0, seconds):.3f}",
+                 *INPUT_PROTOCOLS, "-i", str(self.path),
                  "-an", "-sn",
                  "-vf", f"fps={self.FPS},scale={width}:{height},format=rgb24",
                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
@@ -2494,6 +2520,8 @@ class TrimDialog(QDialog):
         self.total = max(float(total), 0.0)
         self.start_seconds = 0.0
         self.end_seconds = self.total if self.total > 0 else None
+        self.segments = []          # ranges queued for their own output
+        self.ranges = []            # set on accept; every clip to save
         self._last_tick = 0.0
         self._undo = []
         self._redo = []
@@ -2566,6 +2594,21 @@ class TrimDialog(QDialog):
         self.split.setToolTip("Split at the playhead, then click the part to keep")
         self.split.clicked.connect(self.split_here)
         tools.addWidget(self.split)
+        self.add = QPushButton("Add clip")
+        self.add.setObjectName("trimSplit")
+        self.add.setFixedHeight(28)
+        self.add.setToolTip("Queue the selected range as another clip (A)")
+        self.add.setAccessibleName("Add the selected range as another clip")
+        self.add.clicked.connect(self.add_range)
+        tools.addWidget(self.add)
+        self.clear_batch = QPushButton("Clear")
+        self.clear_batch.setObjectName("trimFit")
+        self.clear_batch.setFixedHeight(24)
+        self.clear_batch.setToolTip("Remove the queued clips")
+        self.clear_batch.setAccessibleName("Clear queued clips")
+        self.clear_batch.clicked.connect(self.clear_ranges)
+        self.clear_batch.hide()
+        tools.addWidget(self.clear_batch)
         tools.addStretch(1)
         self.zoom_out = QPushButton("−")
         self.zoom_out.setObjectName("trimTool")
@@ -2626,21 +2669,25 @@ class TrimDialog(QDialog):
         self.out_pill.setObjectName("trimOut")
         self.selected = QLabel()
         self.selected.setObjectName("trimDur")
+        self.batch_label = QLabel()
+        self.batch_label.setObjectName("trimDur")
         status.addWidget(self.in_pill)
         status.addWidget(self.out_pill)
         status.addWidget(self.selected)
+        status.addWidget(self.batch_label)
         status.addStretch(1)
         cancel = QPushButton("Cancel")
         cancel.setObjectName("trimCancel")
         cancel.setFixedHeight(30)
         cancel.clicked.connect(self.reject)
-        trim = QPushButton("Trim")
-        trim.setObjectName("trimGo")
-        trim.setFixedHeight(30)
-        trim.setDefault(True)
-        trim.clicked.connect(self.accept)
+        self.trim = QPushButton("Trim")
+        self.trim.setObjectName("trimGo")
+        self.trim.setFixedHeight(30)
+        self.trim.setDefault(True)
+        self.trim.setAccessibleName("Save the selected clips")
+        self.trim.clicked.connect(self.accept)
         status.addWidget(cancel)
-        status.addWidget(trim)
+        status.addWidget(self.trim)
         bottom_lay.addLayout(status)
         lay.addWidget(bottom)
 
@@ -2650,6 +2697,7 @@ class TrimDialog(QDialog):
         for key, slot in (("I", self.set_start_here),
                           ("O", self.set_end_here),
                           ("S", self.split_here),
+                          ("A", self.add_range),
                           ("Space", self.toggle_play),
                           ("Ctrl+Z", self.undo_edit),
                           ("Ctrl+Shift+Z", self.redo_edit),
@@ -2695,8 +2743,9 @@ class TrimDialog(QDialog):
         if self.timeline.split_at is None:
             self.hint.setText(
                 "Drag either clip edge to trim, or drag it back out to "
-                "restore. Split at the playhead, then Delete drops the "
-                "dimmed side. I / O mark in and out; Ctrl+Z undoes.")
+                "restore. Add clip queues the range for another export. "
+                "Split at the playhead, then Delete drops the dimmed side. "
+                "I / O mark in and out; Ctrl+Z undoes.")
         else:
             kept = "right" if self.timeline.keep_side == "right" else "left"
             other = "left" if kept == "right" else "right"
@@ -2705,9 +2754,55 @@ class TrimDialog(QDialog):
                 "keep that instead, or press Delete to drop it.")
         self.hint.setToolTip(
             "Cuts land on the nearest keyframe (up to 2 s); video and audio "
-            "are copied unchanged. Ctrl+wheel zooms the timeline.")
+            "are copied unchanged. Add clip queues the current range; Trim "
+            "saves every queued clip. Ctrl+wheel zooms the timeline.")
         self.seek.set_range(start, end)
         self._update_clock()
+        self._refresh_batch()
+
+    @staticmethod
+    def _range_key(start, end):
+        return (round(float(start), 3), round(float(end), 3))
+
+    def _current_range(self):
+        start, end = self.timeline.start, self.timeline.end
+        if end - start < 0.05:
+            return None
+        return self._range_key(start, end)
+
+    def queued_ranges(self):
+        """The queued clips plus the current range, unless it is already queued."""
+        ranges = list(self.segments)
+        current = self._current_range()
+        if current is not None and current not in ranges:
+            ranges.append(current)
+        return ranges
+
+    def _refresh_batch(self):
+        count = len(self.queued_ranges())
+        self.batch_label.setText(f"{len(self.segments)} queued"
+                                 if self.segments else "")
+        self.batch_label.setToolTip("\n".join(
+            f"{format_time(start)} – {format_time(end)}"
+            for start, end in self.segments))
+        self.clear_batch.setVisible(bool(self.segments))
+        self.add.setEnabled(self._current_range() is not None)
+        self.trim.setText(f"Trim {count} clips" if count > 1 else "Trim")
+
+    def add_range(self):
+        current = self._current_range()
+        if current is None:
+            self._warn("Drag the handles or press I / O to pick a range first.")
+            return
+        if current not in self.segments:
+            self.segments.append(current)
+        self._refresh_batch()
+
+    def clear_ranges(self):
+        if not self.segments:
+            return
+        self.segments.clear()
+        self._refresh_batch()
 
     def _zoom_moved(self, value):
         self.timeline.set_zoom(value / 1000.0)
@@ -2853,11 +2948,13 @@ class TrimDialog(QDialog):
             self.preview.set_image(image)
 
     def accept(self):
-        start, end = self.timeline.start, self.timeline.end
-        if self.total <= 0 or end - start < 0.05:
+        ranges = self.queued_ranges()
+        if self.total <= 0 or not ranges:
             self._warn("Drag the handles or press I / O to pick a range first.")
             return
-        self.start_seconds, self.end_seconds = start, end
+        self.ranges = ranges
+        self.start_seconds, self.end_seconds = (self.timeline.start,
+                                                self.timeline.end)
         super().accept()
 
     def done(self, result):
@@ -3161,18 +3258,18 @@ class ClipRow(QWidget):
         dialog = TrimDialog(self.path, duration(self.path), self)
         if dialog.exec() != QDialog.Accepted:
             return
-        out = trim_path(self.path)
-        threading.Thread(
-            target=self._run_trim,
-            args=(dialog.start_seconds, dialog.end_seconds, out),
-            daemon=True).start()
+        ranges = dialog.ranges or [(dialog.start_seconds,
+                                    dialog.end_seconds)]
+        threading.Thread(target=self._run_trim, args=(ranges,),
+                         daemon=True).start()
 
-    def _run_trim(self, start, end, out):
-        saved = trim_clip(self.path, start, end, out)
+    def _run_trim(self, ranges):
+        saved = trim_clip_ranges(self.path, ranges)
         try:
             # Studio owns this signal, so a refresh that replaces this row
             # cannot drop the result.
-            self._trim_done.emit(str(self.path), str(saved) if saved else "")
+            self._trim_done.emit(str(self.path), [str(p) for p in saved],
+                                 len(ranges))
         except RuntimeError:
             pass  # the window is closing
 
@@ -3223,7 +3320,7 @@ class ClipRow(QWidget):
 
 
 class Studio(QMainWindow):
-    trim_done = Signal(str, str)
+    trim_done = Signal(str, list, int)
 
     def __init__(self):
         super().__init__()
@@ -3392,8 +3489,9 @@ class Studio(QMainWindow):
         except (AttributeError, OSError):
             pass
 
-    def trim_result(self, source, saved):
-        if not saved:
+    def trim_result(self, source, saved, attempted):
+        paths = [Path(p) for p in saved]
+        if not paths:
             box = QMessageBox(QMessageBox.Warning, "Could not trim",
                               f"Could not trim {Path(source).name}.\n\n"
                               "Is the clip open in a player?",
@@ -3401,16 +3499,31 @@ class Studio(QMainWindow):
             box.setTextFormat(Qt.PlainText)
             box.exec()
             return
-        out = Path(saved)
-        box = QMessageBox(QMessageBox.Information, "Clip trimmed",
-                          f"Saved {out.name}", QMessageBox.Ok, self)
+        if attempted > len(paths):
+            icon = QMessageBox.Warning
+            title = "Some clips were not saved"
+            text = f"Saved {len(paths)} of {attempted} clips"
+        elif len(paths) == 1:
+            icon = QMessageBox.Information
+            title = "Clip trimmed"
+            text = f"Saved {paths[0].name}"
+        else:
+            icon = QMessageBox.Information
+            title = "Clips trimmed"
+            text = f"Saved {len(paths)} clips"
+        box = QMessageBox(icon, title, text, QMessageBox.Ok, self)
         box.setTextFormat(Qt.PlainText)
-        box.setInformativeText("Video and audio were copied unchanged.")
+        info = "Video and audio were copied unchanged."
+        if len(paths) > 1:
+            info += "\n\n" + "\n".join(p.name for p in paths[:8])
+            if len(paths) > 8:
+                info += f"\n… and {len(paths) - 8} more"
+        box.setInformativeText(info)
         show = box.addButton("Show in folder", QMessageBox.ActionRole)
         box.exec()
         if box.clickedButton() is show:
             try:
-                subprocess.Popen(explorer_select_args(out))
+                subprocess.Popen(explorer_select_args(paths[0]))
             except OSError:
                 pass
         self.refresh()

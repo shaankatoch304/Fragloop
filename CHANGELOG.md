@@ -34,8 +34,9 @@
   it.
 - Split at the playhead, click the dimmed part to keep that side, or press
   Delete to drop it. Undo and redo (Ctrl+Z / Ctrl+Shift+Z) cover trims, splits,
-  deletes and restored edges. The saved range stays one stream copy, so quality
-  is untouched.
+  deletes and restored edges. Add clip (A) queues the current range, so one
+  source can produce several clips in a single session; Trim saves every queued
+  range as its own stream copy, with quality untouched.
 - Filmstrips are built in the background as clips appear in the library, so
   Trim opens with its timeline and preview already loaded.
 - Thumbnails and clip durations are built off the UI thread, so opening a

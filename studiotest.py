@@ -1307,6 +1307,8 @@ def test_trim(root):
     check("-c" in args and args[args.index("-c") + 1] == "copy",
           "trim re-encoded the clip")
     check("hvc1" in args, "HEVC trim lost the QuickTime tag")
+    check(args.index("-protocol_whitelist") < args.index("-i"),
+          "trim did not restrict the input protocols before opening it")
     check("-t" not in studio.trim_args(
               Path("in.mp4"), 5.0, None, Path("out.mp4")),
           "open-ended trim got a length")
@@ -1365,6 +1367,49 @@ def test_trim(root):
         check(dialog.start_seconds == 42.0 and dialog.end_seconds == 84.0,
               "the picked range kept the wrong values")
         dialog.close()
+
+        # Add clip queues several ranges from one source for one export.
+        batch = studio.TrimDialog(clip, 120.0)
+        for start, end in ((10.0, 20.0), (30.0, 40.0)):
+            batch.timeline.set_range(start, end)
+            batch.add_range()
+        check(len(batch.segments) == 2, "Add clip did not queue two ranges")
+        check(not batch.clear_batch.isHidden(),
+              "the queued clips have no clear control")
+        batch.timeline.set_range(30.0, 40.0)
+        check(batch.trim.text() == "Trim 2 clips",
+              f"queued trim button {batch.trim.text()!r}")
+        batch.timeline.set_range(50.0, 60.0)
+        batch._refresh_batch()
+        check(batch.trim.text() == "Trim 3 clips",
+              "the current range was not counted with the queue")
+        batch.accept()
+        check(batch.ranges == [(10.0, 20.0), (30.0, 40.0), (50.0, 60.0)],
+              f"queued ranges {batch.ranges!r}")
+        batch.close()
+
+        # A failed range must not stop the rest or reuse a saved name.
+        calls = []
+
+        def fake_trim(src, start, end, out):
+            calls.append(start)
+            if start == 30.0:
+                return None
+            out.write_bytes(b"x")
+            return out
+
+        original_trim = studio.trim_clip
+        studio.trim_clip = fake_trim
+        try:
+            saved = studio.trim_clip_ranges(
+                clip, [(10.0, 20.0), (30.0, 40.0), (50.0, 60.0)])
+        finally:
+            studio.trim_clip = original_trim
+        check(calls == [10.0, 30.0, 50.0],
+              f"not every queued range was exported: {calls}")
+        check(len(saved) == 2 and saved[0] != saved[1]
+              and all(p.exists() for p in saved),
+              f"trim outputs {[p.name for p in saved]}")
 
         split = studio.TrimDialog(clip, 120.0)
         split.show()
