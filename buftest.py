@@ -18,7 +18,8 @@ for p in segs:
     try:
         d = subprocess.run([str(recorder.FFPROBE), "-v", "error", "-show_entries",
                             "format=duration", "-of", "csv=p=0", str(p)],
-                           capture_output=True, text=True).stdout.strip()
+                           capture_output=True, check=False,
+                           text=True).stdout.strip()
         print(f"  {p.name} {p.stat().st_size:>10} B  {d}s  "
               f"age {time.time() - p.stat().st_mtime:.1f}s")
     except FileNotFoundError:
