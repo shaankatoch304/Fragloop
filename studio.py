@@ -468,8 +468,8 @@ def extract_frame(path, seconds, width):
              "-ss", f"{max(0.0, float(seconds)):.3f}",
              *INPUT_PROTOCOLS, "-i", str(path),
              "-frames:v", "1", "-an", "-sn",
-             "-vf", f"scale={int(width)}:{MAX_FRAME_H}:"
-                    "force_original_aspect_ratio=decrease,format=rgb24",
+             "-vf", (f"scale={int(width)}:{MAX_FRAME_H}:"
+                     "force_original_aspect_ratio=decrease,format=rgb24"),
              "-f", "image2pipe", "-vcodec", "png", "-"],
             capture_output=True, check=False,
             creationflags=subprocess.CREATE_NO_WINDOW,
