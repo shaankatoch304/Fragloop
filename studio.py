@@ -3701,26 +3701,86 @@ class Studio(QMainWindow):
     def toggle_max(self):
         if self.isMaximized():
             self.showNormal()
+            self._fit_on_screen()
+            return
+        if self._fills_screen():
+            self.setGeometry(self._restore_target())
+            self._fit_on_screen()
+            return
+        self._last_windowed = self.geometry()
+        self.showMaximized()
+
+    def _update_edge_cursor(self, global_pos):
+        cursor = self._cursor_for(
+            self._edge_at(self.mapFromGlobal(global_pos)))
+        if cursor == self._edge_cursor:
+            return
+        self._edge_cursor = cursor
+        if cursor is None:
+            self.unsetCursor()
         else:
-            self.showMaximized()
+            self.setCursor(cursor)
+
+    def _drag_resize(self, global_pos):
+        edges, start_geo, start = self._resize_grab
+        delta = global_pos - start
+        area = self._virtual_area()
+        left, top = start_geo.left(), start_geo.top()
+        right, bottom = start_geo.right(), start_geo.bottom()
+        if edges & Qt.LeftEdge:
+            left = max(area.left(), min(left + delta.x(),
+                                        right - self.minimumWidth() + 1))
+        if edges & Qt.RightEdge:
+            right = min(area.right(), max(right + delta.x(),
+                                          left + self.minimumWidth() - 1))
+        if edges & Qt.TopEdge:
+            top = max(area.top(), min(top + delta.y(),
+                                      bottom - self.minimumHeight() + 1))
+        if edges & Qt.BottomEdge:
+            bottom = min(area.bottom(), max(bottom + delta.y(),
+                                            top + self.minimumHeight() - 1))
+        self.setGeometry(left, top, right - left + 1, bottom - top + 1)
+        self._update_max_button()
+
+    def _end_resize(self):
+        if self._resize_grab is None:
+            return
+        self._resize_grab = None
+        self.releaseMouse()
+        self._remember_windowed()
+        self._update_max_button()
+        self._update_edge_cursor(QCursor.pos())
 
     def eventFilter(self, obj, event):
-        if (event.type() == QEvent.MouseButtonPress
-                and event.button() == Qt.LeftButton
-                and isinstance(obj, QWidget) and obj.window() is self
-                and not self.isMaximized()):
-            pos = event.globalPosition().toPoint() - self.pos()
-            edges = Qt.Edges()
-            if pos.x() <= 6:
-                edges |= Qt.LeftEdge
-            if pos.x() >= self.width() - 6:
-                edges |= Qt.RightEdge
-            if pos.y() <= 6:
-                edges |= Qt.TopEdge
-            if pos.y() >= self.height() - 6:
-                edges |= Qt.BottomEdge
-            if edges:
-                self.windowHandle().startSystemResize(edges)
+        if isinstance(obj, QWidget) and obj.window() is self:
+            kind = event.type()
+            if kind == QEvent.MouseMove and self._resize_grab is not None:
+                if event.buttons() & Qt.LeftButton:
+                    self._drag_resize(event.globalPosition().toPoint())
+                else:
+                    self._end_resize()
+                return True
+            if kind == QEvent.MouseMove:
+                self._update_edge_cursor(event.globalPosition().toPoint())
+            elif kind == QEvent.Enter:
+                self._update_edge_cursor(event.globalPosition().toPoint())
+            elif kind == QEvent.Leave and self._edge_cursor is not None:
+                if self._resize_grab is None:
+                    self._edge_cursor = None
+                    self.unsetCursor()
+            elif (kind == QEvent.MouseButtonPress
+                  and event.button() == Qt.LeftButton):
+                edges = self._edge_at(self.mapFromGlobal(
+                    event.globalPosition().toPoint()))
+                if edges:
+                    self._resize_grab = (edges, self.geometry(),
+                                         event.globalPosition().toPoint())
+                    self.grabMouse()
+                    self.setCursor(self._cursor_for(edges))
+                    return True
+            elif (kind == QEvent.MouseButtonRelease
+                  and self._resize_grab is not None):
+                self._end_resize()
                 return True
         return super().eventFilter(obj, event)
 
