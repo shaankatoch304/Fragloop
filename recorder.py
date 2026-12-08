@@ -1100,9 +1100,8 @@ def _buffer_supervisor():
             f"ddagrab=output_idx=0:framerate={fps}:dup_frames=true",
             *_capture_filter(encoder),
             *_video_args(mbps, encoder),
-            # Keyframe every 2 s of media time, not every 60 frames: at
-            # 150-240 fps a frame-count GOP is 0.25-0.4 s and spends a big
-            # slice of the bitrate on keyframes.
+            # Keyframe every 2 s of media time, not every 60 frames: a
+            # frame-count GOP ties the keyframe interval to the capture rate.
             *_keyframe_args(fps, SEGMENT_SECONDS, encoder),
             "-fps_mode", "cfr",
             "-f", "segment", "-segment_time", str(SEGMENT_SECONDS),
