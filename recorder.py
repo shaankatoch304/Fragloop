@@ -57,11 +57,11 @@ def _display_hz():
     return hz if 24 <= hz <= 500 else 0
 
 
-RECORD_FPS = 120               # fallback when the display rate cannot be read
+RECORD_FPS = 60                # capture cap, and fallback if the display rate is unknown
 VIDEO_BITRATE = 80             # Mbps fallback; Preferences can set 20-200
 BITRATE_MIN, BITRATE_MAX = 20, 200
 # Hardware HEVC first, software HEVC last. Every path encodes 10-bit HEVC at
-# the configured bitrate; the software path caps fps to stay real-time.
+# the configured bitrate.
 ENCODERS = ("hevc_nvenc", "hevc_amf", "hevc_qsv", "libx265")
 ENCODER_PROBE_TIMEOUT = 15     # seconds; a stuck driver must not wedge startup
 _encoder_cache = None
