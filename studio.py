@@ -306,7 +306,7 @@ QLabel#trimHint {
 def _run(args):
     # Only stdout is read; discarding stderr stops a crafted file's error
     # flood from growing memory without bound.
-    return subprocess.run(args, stdout=subprocess.PIPE,
+    return subprocess.run(args, check=False, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True,
                           creationflags=subprocess.CREATE_NO_WINDOW,
                           timeout=PROBE_TIMEOUT)
