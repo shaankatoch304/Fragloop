@@ -3511,6 +3511,41 @@ class Studio(QMainWindow):
             area = geo if area is None else area.united(geo)
         return area or self._screen().availableGeometry()
 
+    def _remember_windowed(self):
+        if (not self.isMaximized() and not self.isFullScreen()
+                and not self._fills_screen()):
+            self._last_windowed = self.geometry()
+
+    def _fit_live(self):
+        if self._fitting or self._resize_grab is not None:
+            return
+        self._fitting = True
+        try:
+            self._fit_on_screen(self._virtual_area())
+            self._remember_windowed()
+            self._update_max_button()
+        finally:
+            self._fitting = False
+
+    def _default_geometry(self):
+        area = self._screen().availableGeometry()
+        width = min(1000, area.width())
+        height = min(700, area.height())
+        return QRect(area.left() + (area.width() - width) // 2,
+                     area.top() + (area.height() - height) // 2,
+                     width, height)
+
+    def _restore_target(self):
+        area = self._virtual_area()
+        target = self._last_windowed
+        if (target is not None and target.width() >= self.minimumWidth()
+                and target.height() >= self.minimumHeight()
+                and target.width() < area.width() - 32
+                and target.height() < area.height() - 32
+                and area.contains(target)):
+            return target
+        return self._default_geometry()
+
     def _update_max_button(self):
         btn = getattr(self, "max_btn", None)
         if btn is None:
