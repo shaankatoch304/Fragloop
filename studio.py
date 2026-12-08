@@ -3479,6 +3479,19 @@ class Studio(QMainWindow):
         except (AttributeError, OSError):
             pass
 
+    def changeEvent(self, event):
+        if event.type() == QEvent.WindowStateChange:
+            self._update_max_button()
+        super().changeEvent(event)
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        self._fit_live()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_live()
+
     def _screen(self):
         return self.screen() or QGuiApplication.primaryScreen()
 
