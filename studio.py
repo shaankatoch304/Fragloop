@@ -730,7 +730,7 @@ def rounded(pixmap, radius=12):
 
 
 def clock(seconds):
-    seconds = int(round(seconds))
+    seconds = round(seconds)
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
