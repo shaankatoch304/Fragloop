@@ -3354,7 +3354,16 @@ class Studio(QMainWindow):
         if (not self.settings.value("remember_geometry", True, bool)
                 or not self.restoreGeometry(
                     self.settings.value("geometry", QByteArray()))):
-            self.resize(1000, 700)
+            self.setGeometry(self._default_geometry())
+        else:
+            self._last_windowed = self.normalGeometry()
+            if (not self.isMaximized() and not self.isFullScreen()
+                    and (self._fills_screen()
+                         or not self._virtual_area().contains(
+                             self.geometry()))):
+                self.setGeometry(self._default_geometry())
+        self._fit_on_screen(self._virtual_area())
+        self._remember_windowed()
         self._seen = None
         self._window_styled = False
         self.settings_dialog = None
