@@ -1745,7 +1745,8 @@ def _stop():
             "-movflags", "+faststart",
             str(part)]
     try:
-        r = subprocess.run(cmd, creationflags=subprocess.CREATE_NO_WINDOW,
+        r = subprocess.run(cmd, check=False,
+                           creationflags=subprocess.CREATE_NO_WINDOW,
                            timeout=MUX_TIMEOUT)
         rc = r.returncode
     except subprocess.TimeoutExpired:
