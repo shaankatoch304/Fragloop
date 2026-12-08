@@ -945,9 +945,9 @@ class Header(QWidget):
             self._grab = event.globalPosition().toPoint() - self._window.pos()
 
     def mouseMoveEvent(self, event):
-        if self._grab is not None and event.buttons() & Qt.LeftButton:
-            if not self._window.isMaximized():
-                self._window.move(event.globalPosition().toPoint() - self._grab)
+        if (self._grab is not None and event.buttons() & Qt.LeftButton
+                and not self._window.isMaximized()):
+            self._window.move(event.globalPosition().toPoint() - self._grab)
 
     def mouseReleaseEvent(self, event):
         self._grab = None
