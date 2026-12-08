@@ -1278,7 +1278,8 @@ def _concat_only(chosen, listfile, out):
             [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
              "-f", "concat", "-safe", "0", "-i", str(listfile),
              "-c", "copy", str(out)],
-            creationflags=subprocess.CREATE_NO_WINDOW, timeout=CONCAT_TIMEOUT)
+            check=False, creationflags=subprocess.CREATE_NO_WINDOW,
+            timeout=CONCAT_TIMEOUT)
         ok = (r.returncode == 0 and out.exists()
               and out.stat().st_size > 0)
         if not ok:
