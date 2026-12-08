@@ -101,8 +101,7 @@ cleanup.
 
 - Windows 10/11, 64-bit
 - A GPU encoder is recommended: NVIDIA NVENC (Turing or newer), AMD AMF, or
-  Intel Quick Sync. Without one, Fragloop uses software HEVC at up to 60 fps
-  instead of the display's refresh rate.
+  Intel Quick Sync. Without one, Fragloop falls back to software HEVC at 60 fps.
 - Release builds include ffmpeg. Source builds need ffmpeg 7 or newer
   (`ffmpeg.exe` and `ffprobe.exe`) next to `Fragloop.exe`
 - Free disk space: at the default 80 Mbps, allow about 0.6 GB per minute — the
