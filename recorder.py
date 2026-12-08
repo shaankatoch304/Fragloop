@@ -1543,7 +1543,7 @@ def _start():
     _audio_ok = _audio_from_buffer or mic_on
     segs = _closed_segments() if _audio_from_buffer else []
     if segs:
-        # Reuse the buffer's encoder. A second 240 fps 10-bit HEVC encode
+        # Reuse the buffer's encoder. A second 10-bit HEVC encode
         # beside the buffer is what made clips and the game choppy.
         _manual_video_keep = True
         _manual_segments = set(segs)
