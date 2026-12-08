@@ -1321,7 +1321,8 @@ def _mux_buffer_segments(chosen, listfile, part):
             cmd += ["-c:v", "copy", "-tag:v", "hvc1",
                     "-fps_mode", "passthrough", "-movflags", "+faststart",
                     str(part)]
-            r = subprocess.run(cmd, creationflags=subprocess.CREATE_NO_WINDOW,
+            r = subprocess.run(cmd, check=False,
+                               creationflags=subprocess.CREATE_NO_WINDOW,
                                timeout=MUX_TIMEOUT)
             if r.returncode == 0:
                 return dur
