@@ -471,7 +471,8 @@ def extract_frame(path, seconds, width):
              "-vf", f"scale={int(width)}:{MAX_FRAME_H}:"
                     "force_original_aspect_ratio=decrease,format=rgb24",
              "-f", "image2pipe", "-vcodec", "png", "-"],
-            capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
+            capture_output=True, check=False,
+            creationflags=subprocess.CREATE_NO_WINDOW,
             timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return None
