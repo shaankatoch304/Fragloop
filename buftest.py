@@ -36,7 +36,7 @@ print(subprocess.run(
     [str(recorder.FFPROBE), "-v", "error", "-count_frames", "-show_entries",
      "stream=codec_type,codec_name,width,height,channels,duration,nb_read_frames",
      "-of", "compact", str(out)],
-    capture_output=True, text=True).stdout)
+    capture_output=True, check=False, text=True).stdout)
 print("buffer files left:", sorted(p.name for p in recorder.BUFFER_DIR.iterdir()))
 print("ffmpeg left:", subprocess.run(
     ["tasklist", "/FI", "IMAGENAME eq ffmpeg.exe"],
