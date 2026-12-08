@@ -1455,7 +1455,8 @@ def _take_screenshot():
              # A fast input rate makes the first frame ready at once.
              "-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=60",
              "-vf", "hwdownload,format=bgra", "-frames:v", "1", str(tmp)],
-            creationflags=subprocess.CREATE_NO_WINDOW, timeout=SHOT_TIMEOUT)
+            check=False, creationflags=subprocess.CREATE_NO_WINDOW,
+            timeout=SHOT_TIMEOUT)
         if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
             os.replace(tmp, out)
             _log(f"screenshot saved: {out.name}")
