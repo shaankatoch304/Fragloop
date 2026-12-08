@@ -1667,7 +1667,7 @@ def _save_buffer_recording():
 
 
 def _stop():
-    global _proc, _recording, _wav, _audio_ok, _mic_manual, _mic_from_buffer
+    global _proc, _recording, _wav, _audio_ok
     global _manual_audio_keep, _manual_video_keep
     global _manual_segments, _manual_first
     p, _proc, _recording = _proc, None, False
