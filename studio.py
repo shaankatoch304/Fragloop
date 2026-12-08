@@ -3511,6 +3511,49 @@ class Studio(QMainWindow):
             area = geo if area is None else area.united(geo)
         return area or self._screen().availableGeometry()
 
+    def _update_max_button(self):
+        btn = getattr(self, "max_btn", None)
+        if btn is None:
+            return
+        restore = self.isMaximized() or self._fills_screen()
+        text = "\u2750" if restore else "\u25a1"
+        tip = "Restore" if restore else "Maximize"
+        if btn.text() != text:
+            btn.setText(text)
+        if btn.toolTip() != tip:
+            btn.setToolTip(tip)
+            btn.setAccessibleName(tip)
+
+    def _edge_at(self, pos):
+        if self.isMaximized() or self.isFullScreen():
+            return Qt.Edges()
+        edges = Qt.Edges()
+        if pos.x() <= RESIZE_MARGIN:
+            edges |= Qt.LeftEdge
+        if pos.x() >= self.width() - RESIZE_MARGIN:
+            edges |= Qt.RightEdge
+        if pos.y() <= RESIZE_MARGIN:
+            edges |= Qt.TopEdge
+        if pos.y() >= self.height() - RESIZE_MARGIN:
+            edges |= Qt.BottomEdge
+        return edges
+
+    @staticmethod
+    def _cursor_for(edges):
+        if not edges:
+            return None
+        left = bool(edges & Qt.LeftEdge)
+        right = bool(edges & Qt.RightEdge)
+        top = bool(edges & Qt.TopEdge)
+        bottom = bool(edges & Qt.BottomEdge)
+        if (left and top) or (right and bottom):
+            return Qt.SizeFDiagCursor
+        if (left and bottom) or (right and top):
+            return Qt.SizeBDiagCursor
+        if left or right:
+            return Qt.SizeHorCursor
+        return Qt.SizeVerCursor
+
     def open_settings(self):
         if self.settings_dialog is None:
             self.settings_dialog = Settings(self)
