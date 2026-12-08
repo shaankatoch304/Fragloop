@@ -3414,7 +3414,10 @@ class Studio(QMainWindow):
             btn.setFixedSize(36, 32)
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(slot)
+            if tip == "Maximize":
+                self.max_btn = btn
             head.addWidget(btn)
+        self._update_max_button()
         outer.addWidget(header)
 
         divider = QFrame()
