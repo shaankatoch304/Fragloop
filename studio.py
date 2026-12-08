@@ -607,8 +607,8 @@ def thumbnail(path):
             _run([str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
                   "-ss", f"{ss:.2f}", *INPUT_PROTOCOLS, "-i", str(path),
                   "-frames:v", "1",
-                  "-vf", f"scale={THUMB_W * 2}:{MAX_FRAME_H}:"
-                         "force_original_aspect_ratio=decrease",
+                  "-vf", (f"scale={THUMB_W * 2}:{MAX_FRAME_H}:"
+                          "force_original_aspect_ratio=decrease"),
                   str(dest)])
         except (OSError, subprocess.TimeoutExpired):
             return None
