@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Capture is capped at 60 fps. A 30-60 fps game recorded at 240 fps was mostly
+  duplicate frames, and players dropped them unevenly, which looked choppy;
+  the cap keeps clips smooth and much smaller.
+
 ## 0.4.4 - 2026-12-07
 
 - Clip rows now work from the keyboard: Tab reaches a row, Enter or Space
