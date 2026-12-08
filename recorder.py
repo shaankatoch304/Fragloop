@@ -971,7 +971,7 @@ def _probe_duration(path):
         out = subprocess.run(
             [str(FFPROBE), "-v", "error", "-show_entries", "format=duration",
              "-of", "csv=p=0", str(path)],
-            capture_output=True, text=True, timeout=PROBE_TIMEOUT,
+            capture_output=True, check=False, text=True, timeout=PROBE_TIMEOUT,
             creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
         return float(out)
     except Exception:
