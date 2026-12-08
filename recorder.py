@@ -160,6 +160,7 @@ def _encoder_works(encoder):
     ]
     try:
         r = subprocess.run(cmd, capture_output=True,
+                           check=False,
                            timeout=ENCODER_PROBE_TIMEOUT,
                            creationflags=subprocess.CREATE_NO_WINDOW)
     except (OSError, subprocess.TimeoutExpired):
