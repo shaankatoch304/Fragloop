@@ -432,6 +432,7 @@ def trim_clip(src, start, end, out):
         codec = ""
     try:
         r = subprocess.run(trim_args(src, start, end, part, codec),
+                           check=False,
                            creationflags=subprocess.CREATE_NO_WINDOW,
                            timeout=TRIM_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
