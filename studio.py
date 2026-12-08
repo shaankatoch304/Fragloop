@@ -374,7 +374,7 @@ def cover_rect(size, width, height):
 
 def format_time(seconds, precise=True):
     """`m:ss.mmm` for the in/out pills, `m:ss` for the ruler and clock."""
-    ms = int(round(max(0.0, float(seconds)) * 1000))
+    ms = round(max(0.0, float(seconds)) * 1000)
     hours, rem = divmod(ms, 3_600_000)
     minutes, rem = divmod(rem, 60_000)
     secs, millis = divmod(rem, 1000)
