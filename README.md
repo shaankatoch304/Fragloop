@@ -124,9 +124,9 @@ AMF needs a machine with an AMD GPU.
 Clips are written to `Videos\Fragloop`, split into `Screenshots`,
 `Replay Buffer` and `Recordings`. Older clips in `Videos\Captures` still show
 in the library. The replay length (1–15 minutes) and video bitrate
-(20–200 Mbps) are set in Preferences. `RECORD_FPS`, `VIDEO_BITRATE` and
-`SEGMENT_SECONDS` at the top of `recorder.py` are fallbacks/defaults;
-`RECORD_FPS` is used only when Windows does not report the display rate.
+(20–200 Mbps) are set in Preferences. `RECORD_FPS` (60), `VIDEO_BITRATE` and
+`SEGMENT_SECONDS` at the top of `recorder.py` are fallbacks/defaults; capture
+is capped at `RECORD_FPS`, or the display rate when that is lower.
 
 ## How it works
 
