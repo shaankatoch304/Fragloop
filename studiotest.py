@@ -1672,6 +1672,9 @@ def test_capture_fps(root):
         recorder._display_hz = lambda: 240
         check(recorder._capture_fps() == 60,
               "capture fps was not capped to 60")
+        recorder._display_hz = lambda: 30
+        check(recorder._capture_fps() == 30,
+              "a 30 Hz display was raised above its rate")
         recorder._display_hz = lambda: 0
         check(recorder._capture_fps() == recorder.RECORD_FPS,
               "unknown refresh rate lost the 60 fps fallback")
