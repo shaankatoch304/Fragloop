@@ -10,7 +10,7 @@ implemented but not verified on an AMD machine.
 
 ![Fragloop Studio](docs/screenshot.png)
 
-Fragloop records at your display's refresh rate straight from the GPU and keeps
+Fragloop records at up to 60 fps straight from the GPU and keeps
 a rolling buffer (5 minutes by default, up to 15). Press `Alt+P` and the buffer
 is saved as an MP4 — no need to have been recording. `Alt+G` records manually,
 and `Alt+F` saves a PNG screenshot.
@@ -51,9 +51,9 @@ cleanup.
 - **Runs on any Windows GPU** — Desktop Duplication (`ddagrab`) feeds NVENC on
   NVIDIA, AMF on AMD, or Quick Sync on Intel, all encoding 10-bit HEVC. On a
   PC without a GPU encoder it falls back to software HEVC.
-- **Smooth CFR capture** — manual clips and the replay buffer follow the
-  display's current refresh rate. CFR output avoids the judder VFR capture
-  produces in players.
+- **Smooth CFR capture** — manual clips and the replay buffer record at a
+  constant 60 fps, or the display's current rate when that is lower. CFR output
+  avoids the judder VFR capture produces in players.
 - **Configurable replay buffer** — 1 to 15 minutes with second-level precision
   (5 minutes by default), two-second segments, saved in seconds.
 - **Bitrate slider** — set video quality from 20 to 200 Mbps in Preferences.
