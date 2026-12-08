@@ -1838,8 +1838,8 @@ def test_uninstall(root):
         if dry_run:
             args.append("-DryRun")
         args.extend(switches)
-        return subprocess.run(args, capture_output=True, text=True,
-                              timeout=60, env=child_env)
+        return subprocess.run(args, capture_output=True, check=False,
+                              text=True, timeout=60, env=child_env)
 
     removed = run_uninstall("-RemoveRecordings")
     check(removed.returncode == 0,
