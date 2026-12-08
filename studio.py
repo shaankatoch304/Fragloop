@@ -386,7 +386,7 @@ def format_time(seconds, precise=True):
 
 def format_ruler(seconds):
     """Filmora-style `HH:MM:SS` labels; the trim itself stays second-based."""
-    total = int(round(max(0.0, float(seconds))))
+    total = round(max(0.0, float(seconds)))
     hours, rem = divmod(total, 3600)
     minutes, secs = divmod(rem, 60)
     return f"{hours:02d}:{minutes:02d}:{secs:02d}"
