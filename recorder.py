@@ -1082,7 +1082,7 @@ def _bitrate_settled(current, wait=1.5):
 
 
 def _buffer_supervisor():
-    global _buffer_proc, _buffer_on
+    global _buffer_proc
     fails = 0
     pending_cut = None
     while not _buffer_stop.is_set():
