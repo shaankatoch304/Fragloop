@@ -958,8 +958,8 @@ def _audio_args(wav, mic):
         inputs += ["-i", str(mic)]
     if wav and mic:
         return inputs, ["-filter_complex",
-                        "[1:a][2:a]amix=inputs=2:duration=longest:"
-                        "normalize=0,alimiter=limit=0.95:level=false[a]",
+                        ("[1:a][2:a]amix=inputs=2:duration=longest:"
+                        "normalize=0,alimiter=limit=0.95:level=false[a]"),
                         "-map", "0:v", "-map", "[a]"]
     if inputs:
         return inputs, ["-map", "0:v", "-map", "1:a"]
