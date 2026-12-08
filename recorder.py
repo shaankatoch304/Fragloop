@@ -188,10 +188,10 @@ def _encoder():
     return _encoder_cache
 
 
-def _capture_fps(encoder):
-    hz = _display_hz() or RECORD_FPS
-    # Software HEVC cannot sustain 240 fps; keep it real-time.
-    return min(hz, 60) if encoder == "libx265" else hz
+def _capture_fps():
+    # A 30-60 fps game recorded at 240 fps is mostly duplicate frames, and
+    # players drop those unevenly; 60 fps plays smoothly and keeps clips small.
+    return min(_display_hz() or RECORD_FPS, RECORD_FPS)
 
 
 def _capture_filter(encoder):
@@ -1087,7 +1087,7 @@ def _buffer_supervisor():
     pending_cut = None
     while not _buffer_stop.is_set():
         encoder = _encoder()
-        fps = _capture_fps(encoder)
+        fps = _capture_fps()
         mbps = _video_bitrate()
         prefix = f"buf_{int(time.time() * 1000)}_"
         cmd = [
@@ -1561,7 +1561,7 @@ def _start():
                 + ("" if _audio_ok else " (NO AUDIO)"))
         return
     encoder = _encoder()
-    fps = _capture_fps(encoder)
+    fps = _capture_fps()
     mbps = _video_bitrate()
     # Keep in-progress files out of the library folders: Studio would
     # otherwise show a growing clip and rebuild its thumbnail every 2 s.
