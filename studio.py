@@ -3324,16 +3324,28 @@ class ClipRow(QWidget):
 
 class Studio(QMainWindow):
     trim_done = Signal(str, list, int)
+    _fitting = False
+    _last_windowed = None
+    _edge_cursor = None
+    _resize_grab = None
 
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Fragloop Studio")
         self.setWindowIcon(app_icon())
-        self.setWindowFlag(Qt.FramelessWindowHint, True)
+        self.setWindowFlags(self.windowFlags() | Qt.FramelessWindowHint
+                            | Qt.WindowMinimizeButtonHint
+                            | Qt.WindowMaximizeButtonHint
+                            | Qt.WindowCloseButtonHint
+                            | Qt.WindowSystemMenuHint)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setMinimumSize(760, 520)
         self.trim_done.connect(self.trim_result)
         self.settings = QSettings("Fragloop", "Studio")
+        self._fitting = False
+        self._last_windowed = None
+        self._edge_cursor = None
+        self._resize_grab = None
         try:
             self.replay_seconds = min(900, max(60, int(
                 self.settings.value("replay_seconds", 300))))
