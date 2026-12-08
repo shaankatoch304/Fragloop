@@ -40,4 +40,4 @@ print(subprocess.run(
 print("buffer files left:", sorted(p.name for p in recorder.BUFFER_DIR.iterdir()))
 print("ffmpeg left:", subprocess.run(
     ["tasklist", "/FI", "IMAGENAME eq ffmpeg.exe"],
-    capture_output=True, text=True).stdout.count("ffmpeg.exe"))
+    capture_output=True, check=False, text=True).stdout.count("ffmpeg.exe"))
