@@ -3480,6 +3480,9 @@ class Studio(QMainWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._fit_on_screen()
+        self._remember_windowed()
+        self._update_max_button()
         if self.settings.value("always_on_top", False, bool):
             self.set_always_on_top(True)
         if self._window_styled:
