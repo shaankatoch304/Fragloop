@@ -1670,13 +1670,11 @@ def test_capture_fps(root):
     original = recorder._display_hz
     try:
         recorder._display_hz = lambda: 240
-        check(recorder._capture_fps("hevc_nvenc") == 240,
-              "hardware encoder fps was capped")
-        check(recorder._capture_fps("libx265") == 60,
-              "software encoder was not capped to 60 fps")
+        check(recorder._capture_fps() == 60,
+              "capture fps was not capped to 60")
         recorder._display_hz = lambda: 0
-        check(recorder._capture_fps("hevc_nvenc") == recorder.RECORD_FPS,
-              "unknown refresh rate lost the hardware fallback")
+        check(recorder._capture_fps() == recorder.RECORD_FPS,
+              "unknown refresh rate lost the 60 fps fallback")
     finally:
         recorder._display_hz = original
 
