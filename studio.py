@@ -3479,6 +3479,38 @@ class Studio(QMainWindow):
         except (AttributeError, OSError):
             pass
 
+    def _screen(self):
+        return self.screen() or QGuiApplication.primaryScreen()
+
+    def _fills_screen(self, geo=None):
+        geo = self.geometry() if geo is None else geo
+        screen = (QGuiApplication.screenAt(geo.center()) or self._screen())
+        area = screen.availableGeometry()
+        return (geo.width() >= area.width() - 32
+                and geo.height() >= area.height() - 32)
+
+    def _fit_on_screen(self, area=None):
+        if self.isMaximized() or self.isFullScreen():
+            return
+        if area is None:
+            screen = (QGuiApplication.screenAt(self.geometry().center())
+                      or self._screen())
+            area = screen.availableGeometry()
+        width = min(max(self.width(), self.minimumWidth()), area.width())
+        height = min(max(self.height(), self.minimumHeight()), area.height())
+        x = min(max(self.x(), area.left()), area.right() - width + 1)
+        y = min(max(self.y(), area.top()), area.bottom() - height + 1)
+        if (x, y, width, height) != (self.x(), self.y(),
+                                     self.width(), self.height()):
+            self.setGeometry(x, y, width, height)
+
+    def _virtual_area(self):
+        area = None
+        for screen in QGuiApplication.screens():
+            geo = screen.availableGeometry()
+            area = geo if area is None else area.united(geo)
+        return area or self._screen().availableGeometry()
+
     def open_settings(self):
         if self.settings_dialog is None:
             self.settings_dialog = Settings(self)
