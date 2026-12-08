@@ -1859,9 +1859,9 @@ def _open_log(icon=None, item=None):
 
 def main():
     global _icon
-    if ctypes.windll.kernel32.CreateMutexW(None, False, "FragloopTray"):
-        if ctypes.windll.kernel32.GetLastError() == 183:  # already running
-            return
+    if (ctypes.windll.kernel32.CreateMutexW(None, False, "FragloopTray")
+            and ctypes.windll.kernel32.GetLastError() == 183):  # already running
+        return
     _icon = pystray.Icon(
         "Fragloop",
         _icon_image("gray"),
