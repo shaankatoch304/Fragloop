@@ -16,12 +16,12 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import (QByteArray, QEasingCurve, QEvent,
-                            QFileSystemWatcher, QObject, QPointF, QRectF,
-                            QSettings, QSize, Signal, Qt, QTimer,
+                            QFileSystemWatcher, QObject, QPointF, QRect,
+                            QRectF, QSettings, QSize, Signal, Qt, QTimer,
                             QVariantAnimation)
-from PySide6.QtGui import (QColor, QCursor, QIcon, QImage, QImageReader,
-                           QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
-                           QPolygonF, QShortcut)
+from PySide6.QtGui import (QColor, QCursor, QGuiApplication, QIcon, QImage,
+                           QImageReader, QKeySequence, QPainter, QPainterPath,
+                           QPen, QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
                                QFrame, QGraphicsOpacityEffect, QHBoxLayout,
                                QLabel, QListWidget, QListWidgetItem,
@@ -54,6 +54,7 @@ MAX_IMAGE_BYTES = 128 * 2**20
 MAX_IMAGE_PIXELS = 40_000_000
 MAX_FRAME_H = 2160          # a crafted aspect ratio must not allocate a giant frame
 PART_MAX_AGE = 30 * 60      # hide a .part left behind by a crashed save
+RESIZE_MARGIN = 10          # frameless edges are grabbed from inside
 INPUT_PROTOCOLS = ("-protocol_whitelist", "file,pipe")  # no remote inputs
 
 QSS = """
