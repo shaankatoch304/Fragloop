@@ -3376,6 +3376,8 @@ class Studio(QMainWindow):
         root = Panel()
         self.root = root
         self.setCentralWidget(root)
+        root.setMouseTracking(True)
+        self.setMouseTracking(True)
         root.set_alpha(self.settings.value("opacity", 95, int))
         root.set_grain(self.settings.value("grain", True, bool))
         outer = QVBoxLayout(root)
