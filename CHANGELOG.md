@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.5 - 2026-12-09
 
 - Drag a screenshot or clip straight out of the library into WhatsApp, Mail,
   Explorer or any other app that accepts files. It shares the original file,
