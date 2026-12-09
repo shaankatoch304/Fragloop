@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Drag a screenshot or clip straight out of the library into WhatsApp, Mail,
+  Explorer or any other app that accepts files. It shares the original file,
+  so nothing is copied and a stopped save cannot be dragged.
 - Capture is capped at 60 fps. A 30-60 fps game recorded at 240 fps was mostly
   duplicate frames, and players dropped them unevenly, which looked choppy;
   the cap keeps clips smooth and much smaller.

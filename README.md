@@ -72,6 +72,9 @@ cleanup.
   card with a record dot; each row names its type beside the badge.
 - **Instant save feedback** — a replay save or a recording stop appears in the
   library immediately as a "Saving…" row, then becomes the finished clip.
+- **Drag to share** — drag a screenshot or clip from the library into WhatsApp,
+  Mail, Explorer or any other app that accepts files; the original file is
+  shared, not a copy.
 - **Filmora-style trimming and splitting** - right-click a clip and choose Trim
   for a dark filmstrip timeline that mirrors Filmora: a flat timecode ruler, a
   blue audio lane, white edge handles, an orange playhead, and undo / redo /
