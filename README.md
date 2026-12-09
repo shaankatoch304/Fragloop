@@ -10,7 +10,7 @@ implemented but not verified on an AMD machine.
 
 ![Fragloop Studio](docs/screenshot.png)
 
-Fragloop records at up to 60 fps straight from the GPU and keeps
+Fragloop records at up to 120 fps straight from the GPU and keeps
 a rolling buffer (5 minutes by default, up to 15). Press `Alt+P` and the buffer
 is saved as an MP4 — no need to have been recording. `Alt+G` records manually,
 and `Alt+F` saves a PNG screenshot.
@@ -19,9 +19,9 @@ and `Alt+F` saves a PNG screenshot.
 
 Prebuilt Windows builds are on the [Releases](https://github.com/shaankatoch304/Fragloop/releases) page.
 
-- **Setup (recommended)** — `Fragloop-0.4.5-win64-setup.exe`: per-user install,
+- **Setup (recommended)** — `Fragloop-0.4.6-win64-setup.exe`: per-user install,
   Start menu shortcut, optional autostart.
-- **Portable** — `Fragloop-0.4.5-win64-portable.zip`: extract anywhere and run
+- **Portable** — `Fragloop-0.4.6-win64-portable.zip`: extract anywhere and run
   `Fragloop.exe`.
 - **Checksums** — `SHA256SUMS.txt` lists the hashes of both builds.
 
@@ -52,7 +52,7 @@ cleanup.
   NVIDIA, AMF on AMD, or Quick Sync on Intel, all encoding 10-bit HEVC. On a
   PC without a GPU encoder it falls back to software HEVC.
 - **Smooth CFR capture** — manual clips and the replay buffer record at a
-  constant 60 fps, or the display's current rate when that is lower. CFR output
+  constant 120 fps, or the display's current rate when that is lower. CFR output
   avoids the judder VFR capture produces in players.
 - **Configurable replay buffer** — 1 to 15 minutes with second-level precision
   (5 minutes by default), two-second segments, saved in seconds.
@@ -127,14 +127,15 @@ AMF needs a machine with an AMD GPU.
 Clips are written to `Videos\Fragloop`, split into `Screenshots`,
 `Replay Buffer` and `Recordings`. Older clips in `Videos\Captures` still show
 in the library. The replay length (1–15 minutes) and video bitrate
-(20–200 Mbps) are set in Preferences. `RECORD_FPS` (60), `VIDEO_BITRATE` and
+(20–200 Mbps) are set in Preferences. `RECORD_FPS` (120), `VIDEO_BITRATE` and
 `SEGMENT_SECONDS` at the top of `recorder.py` are fallbacks/defaults; capture
-is capped at `RECORD_FPS`, or the display rate when that is lower.
+is capped at `RECORD_FPS`, or the display rate when that is lower. Software
+HEVC is capped at 60 fps.
 
 ## How it works
 
 1. `ddagrab` captures the display on the GPU and duplicates frames to a
-   constant 60 fps, or the display's current rate when that is lower.
+   constant 120 fps, or the display's current rate when that is lower.
 2. The first working encoder (`hevc_nvenc`, `hevc_amf`, `hevc_qsv`, then
    software `libx265`) encodes 10-bit HEVC at the Preferences bitrate (80 Mbit/s
    average and 110 Mbit/s peaks by default) into two-second Matroska segments

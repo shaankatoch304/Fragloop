@@ -1,6 +1,6 @@
 """Fragloop - tiny tray recorder.
 
-Alt+G starts/stops. Records the primary display at up to 60 fps with NVENC
+Alt+G starts/stops. Records the primary display at up to 120 fps with NVENC
 straight from the GPU and system audio via WASAPI loopback,
 optionally mixed with a microphone chosen in Preferences. Alt+P saves the last
 1-15 minutes (5 by default) from the replay buffer. Alt+F saves a PNG
@@ -57,7 +57,8 @@ def _display_hz():
     return hz if 24 <= hz <= 500 else 0
 
 
-RECORD_FPS = 60                # capture cap, and fallback if the display rate is unknown
+RECORD_FPS = 120               # capture cap, and fallback if the display rate is unknown
+SOFTWARE_FPS = 60              # libx265 cannot keep up with 120 fps on most CPUs
 VIDEO_BITRATE = 80             # Mbps fallback; Preferences can set 20-200
 BITRATE_MIN, BITRATE_MAX = 20, 200
 # Hardware HEVC first, software HEVC last. Every path encodes 10-bit HEVC at
@@ -188,10 +189,12 @@ def _encoder():
     return _encoder_cache
 
 
-def _capture_fps():
-    # A 30-60 fps game recorded at 240 fps is mostly duplicate frames, and
-    # players drop those unevenly; 60 fps plays smoothly and keeps clips small.
-    return min(_display_hz() or RECORD_FPS, RECORD_FPS)
+def _capture_fps(encoder=None):
+    # 120 is 2x60: a 60 fps game becomes even duplicate pairs that players
+    # halve cleanly, while a 100+ fps game keeps its motion. Capturing at 240
+    # only added uneven duplicates for 30-60 fps games.
+    cap = SOFTWARE_FPS if encoder == "libx265" else RECORD_FPS
+    return min(_display_hz() or cap, cap)
 
 
 def _capture_filter(encoder):
@@ -1087,7 +1090,7 @@ def _buffer_supervisor():
     pending_cut = None
     while not _buffer_stop.is_set():
         encoder = _encoder()
-        fps = _capture_fps()
+        fps = _capture_fps(encoder)
         mbps = _video_bitrate()
         prefix = f"buf_{int(time.time() * 1000)}_"
         cmd = [
@@ -1560,7 +1563,7 @@ def _start():
                 + ("" if _audio_ok else " (NO AUDIO)"))
         return
     encoder = _encoder()
-    fps = _capture_fps()
+    fps = _capture_fps(encoder)
     mbps = _video_bitrate()
     # Keep in-progress files out of the library folders: Studio would
     # otherwise show a growing clip and rebuild its thumbnail every 2 s.

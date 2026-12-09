@@ -1741,14 +1741,20 @@ def test_capture_fps(root):
     original = recorder._display_hz
     try:
         recorder._display_hz = lambda: 240
-        check(recorder._capture_fps() == 60,
-              "capture fps was not capped to 60")
+        check(recorder._capture_fps("hevc_nvenc") == 120,
+              "capture fps was not capped to 120")
+        recorder._display_hz = lambda: 60
+        check(recorder._capture_fps("hevc_nvenc") == 60,
+              "a 60 Hz display was raised above its rate")
         recorder._display_hz = lambda: 30
-        check(recorder._capture_fps() == 30,
+        check(recorder._capture_fps("hevc_nvenc") == 30,
               "a 30 Hz display was raised above its rate")
         recorder._display_hz = lambda: 0
-        check(recorder._capture_fps() == recorder.RECORD_FPS,
-              "unknown refresh rate lost the 60 fps fallback")
+        check(recorder._capture_fps("hevc_nvenc") == recorder.RECORD_FPS,
+              "unknown refresh rate lost the fallback")
+        recorder._display_hz = lambda: 240
+        check(recorder._capture_fps("libx265") == recorder.SOFTWARE_FPS,
+              "software HEVC tried to record 120 fps")
     finally:
         recorder._display_hz = original
 

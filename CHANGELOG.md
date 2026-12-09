@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.6 - 2026-12-09
+
+- Capture now runs at up to 120 fps on a 120 Hz or faster display, so a game
+  running above 60 fps keeps its motion instead of being cut to 60. A 60 Hz
+  display still records 60, and the software HEVC fallback stays at 60. 120 is
+  twice 60, so a 60 fps game only adds duplicate frames that halve cleanly and
+  compress to almost nothing; at the same bitrate, clip size is unchanged.
+
 ## 0.4.5 - 2026-12-09
 
 - Drag a screenshot or clip straight out of the library into WhatsApp, Mail,
