@@ -16,12 +16,12 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import (QByteArray, QEasingCurve, QEvent,
-                            QFileSystemWatcher, QObject, QPointF, QRect,
-                            QRectF, QSettings, QSize, Signal, Qt, QTimer,
-                            QVariantAnimation)
-from PySide6.QtGui import (QColor, QCursor, QGuiApplication, QIcon, QImage,
-                           QImageReader, QKeySequence, QPainter, QPainterPath,
-                           QPen, QPixmap, QPolygonF, QShortcut)
+                            QFileSystemWatcher, QMimeData, QObject, QPointF,
+                            QRect, QRectF, QSettings, QSize, Signal, Qt,
+                            QTimer, QUrl, QVariantAnimation)
+from PySide6.QtGui import (QColor, QCursor, QDrag, QGuiApplication, QIcon,
+                           QImage, QImageReader, QKeySequence, QPainter,
+                           QPainterPath, QPen, QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
                                QFrame, QGraphicsOpacityEffect, QHBoxLayout,
                                QLabel, QListWidget, QListWidgetItem,
@@ -2994,6 +2994,7 @@ class ClipRow(QWidget):
         self.setFocusPolicy(Qt.NoFocus if self.pending else Qt.StrongFocus)
 
         self._opened_at = 0.0
+        self._drag_start = None
         self._hover = 0.0
         self._press = 0.0
         self._lift = 0
@@ -3086,11 +3087,12 @@ class ClipRow(QWidget):
             self.setAccessibleDescription(
                 "Saving the clip; it will open when ready")
         else:
-            self.setToolTip(f"{label}  ·  double-click to open")
+            self.setToolTip(f"{label}  ·  drag to share  ·  "
+                            "double-click to open")
             self.setAccessibleName(f"{label}: {path.name}")
             self.setAccessibleDescription(
-                f"{size}  ·  saved {when}  ·  Enter or Space to open, "
-                "Delete to remove")
+                f"{size}  ·  saved {when}  ·  drag to share, "
+                "Enter or Space to open, Delete to remove")
         lay.addWidget(tag, 0, Qt.AlignTop)
         lay.addWidget(badge, 0, Qt.AlignTop)
 
@@ -3294,6 +3296,40 @@ class ClipRow(QWidget):
             event.accept()
             return
         super().mouseDoubleClickEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and not self.pending:
+            self._drag_start = event.position().toPoint()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if (self._drag_start is not None and not self.pending
+                and event.buttons() & Qt.LeftButton
+                and (event.position().toPoint() - self._drag_start)
+                .manhattanLength() >= QApplication.startDragDistance()):
+            self._drag_start = None
+            self._drag_file()
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._drag_start = None
+        super().mouseReleaseEvent(event)
+
+    def _share_mime(self):
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(self.path))])
+        return mime
+
+    def _drag_file(self):
+        drag = QDrag(self)
+        drag.setMimeData(self._share_mime())
+        pm = self._thumb.pixmap()
+        if pm is not None and not pm.isNull():
+            drag.setPixmap(pm)
+            drag.setHotSpot(pm.rect().center())
+        drag.exec(Qt.CopyAction)
 
     def _open(self):
         if self.pending:

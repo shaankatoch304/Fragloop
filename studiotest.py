@@ -75,8 +75,8 @@ def test_types_and_labels(root):
         tag = row.findChild(QLabel, tag_name)
         check(tag is not None and tag.text() == label,
               f"{name}: tag {tag and tag.text()!r} != {label!r}")
-        check(row.toolTip() == f"{label}  ·  double-click to open",
-              f"{name}: tooltip {row.toolTip()!r}")
+        check(row.toolTip() == f"{label}  ·  drag to share  ·  "
+              "double-click to open", f"{name}: tooltip {row.toolTip()!r}")
         check(row.accessibleName() == f"{label}: {name}",
               f"{name}: accessible name {row.accessibleName()!r}")
         check(row.accessibleDescription(), f"{name}: no accessible description")
@@ -91,6 +91,77 @@ def test_types_and_labels(root):
         row.close()
         row.deleteLater()
     app.processEvents()
+
+
+def test_drag_shares_file_url(root):
+    folder = root / "drag"
+    folder.mkdir()
+    path = folder / "drag.png"
+    make_png(path)
+    row = row_for(path)
+    mime = row._share_mime()
+    urls = mime.urls()
+    check(len(urls) == 1, f"drag urls {urls!r}")
+    check(Path(urls[0].toLocalFile()) == path,
+          f"drag url {urls[0].toLocalFile()!r} != {str(path)!r}")
+    check(row.toolTip().startswith("Screenshot  ·  drag to share"),
+          f"drag hint missing: {row.toolTip()!r}")
+    row.close()
+    row.deleteLater()
+    app.processEvents()
+
+
+def test_drag_starts_after_threshold(root):
+    folder = root / "dragstart"
+    folder.mkdir()
+    path = folder / "drag.mp4"
+    path.write_bytes(b"x")
+    row = row_for(path)
+    started = []
+
+    class FakeDrag:
+        def __init__(self, parent):
+            self.mime = None
+
+        def setMimeData(self, mime):
+            self.mime = mime
+
+        def setPixmap(self, pixmap):
+            pass
+
+        def setHotSpot(self, pos):
+            pass
+
+        def exec(self, action):
+            started.append((self.mime, action))
+            return action
+
+    original = studio.QDrag
+    studio.QDrag = FakeDrag
+
+    def move(pos):
+        event = QMouseEvent(QEvent.MouseMove, QPointF(pos),
+                            QPointF(row.mapToGlobal(pos)), Qt.NoButton,
+                            Qt.LeftButton, Qt.NoModifier)
+        QApplication.sendEvent(row, event)
+
+    try:
+        start = row.rect().center()
+        QTest.mousePress(row, Qt.LeftButton, pos=start)
+        move(start + QPoint(2, 2))
+        check(not started, "a small movement started a drag")
+        move(start + QPoint(QApplication.startDragDistance() + 4, 0))
+        check(len(started) == 1, "the drag never started")
+        mime, action = started[0]
+        check(action == Qt.CopyAction, f"drag action {action!r}")
+        check([Path(url.toLocalFile()) for url in mime.urls()] == [path],
+              f"dragged {mime.urls()!r}")
+        QTest.mouseRelease(row, Qt.LeftButton, pos=start)
+    finally:
+        studio.QDrag = original
+        row.close()
+        row.deleteLater()
+        app.processEvents()
 
 
 def test_thumbnail_loading_is_async(root):
@@ -1904,7 +1975,9 @@ def test_uninstall(root):
 
 
 def main():
-    tests = [test_types_and_labels, test_thumbnail_loading_is_async,
+    tests = [test_types_and_labels, test_drag_shares_file_url,
+             test_drag_starts_after_threshold,
+             test_thumbnail_loading_is_async,
              test_animations,
              test_open_does_not_block, test_failed_open_reports_on_ui_thread,
              test_delete_failure_is_reported,
