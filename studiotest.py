@@ -931,6 +931,26 @@ def test_replay_off_during_recording(root):
          recorder._notify, recorder._save_lock, recorder._recover_lock) = original
 
 
+def test_screenshot_cleanup_failure(root):
+    import recorder
+    original = (recorder.subprocess.run, recorder._notify, Path.unlink)
+    notices = []
+    recorder.subprocess.run = lambda *a, **k: (
+        _ for _ in ()).throw(OSError("capture failed"))
+    recorder._notify = notices.append
+
+    def locked(self, missing_ok=False):
+        raise PermissionError("still held")
+
+    Path.unlink = locked
+    try:
+        recorder._take_screenshot()
+        check(notices == ["Screenshot failed - see recorder.log"],
+              f"a locked part file hid the failure: {notices!r}")
+    finally:
+        recorder.subprocess.run, recorder._notify, Path.unlink = original
+
+
 def test_recording_room_check(root):
     import recorder
     original = recorder.shutil.disk_usage
@@ -2059,6 +2079,7 @@ def main():
              test_buffer_failure_stops_audio,
              test_replay_off_starts_buffer,
              test_replay_off_during_recording,
+             test_screenshot_cleanup_failure,
              test_recording_room_check,
              test_recording_path_avoids_collisions,
              test_log_rotation, test_zero_size_text,
