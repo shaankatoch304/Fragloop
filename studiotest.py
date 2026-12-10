@@ -1962,6 +1962,32 @@ def test_pcm_tail_long_cut(root):
         recorder.BUFFER_DIR = original
 
 
+def test_recycle_flags(root):
+    import ctypes
+    import studio
+    shell = ctypes.windll.shell32
+    seen = {}
+
+    def fake(op):
+        seen["flags"] = op._obj.fFlags
+        op._obj.aborted = seen.get("abort", 0)
+        return 0
+
+    shell.SHFileOperationW = fake
+    try:
+        path = root / "recycle.mp4"
+        path.write_bytes(b"x")
+        check(studio.recycle(path), "recycling a clip reported failure")
+        check(seen["flags"] & 0x0040, "delete lost the Recycle Bin flag")
+        check(seen["flags"] & 0x4000,
+              "a clip too big for the bin would vanish without a warning")
+        seen["abort"] = 1
+        check(not studio.recycle(path),
+              "a cancelled delete still dropped the clip from the library")
+    finally:
+        del shell.SHFileOperationW
+
+
 def test_uninstall(root):
     if os.name != "nt":
         return
@@ -2116,7 +2142,8 @@ def main():
              test_keyframe_args,
              test_closed_segments, test_segment_durations,
              test_audio_args, test_pcm_tail, test_audio_cut_ranges,
-             test_pcm_tail_cuts, test_pcm_tail_long_cut, test_uninstall]
+             test_pcm_tail_cuts, test_pcm_tail_long_cut, test_recycle_flags,
+             test_uninstall]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
