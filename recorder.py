@@ -330,6 +330,7 @@ _mic_stop = threading.Event()
 _mic_ready = threading.Event()
 _mic_thread = None
 _mic_fh = None
+_mic_session = None            # first PCM chunk of the current on-session
 _mic_lock = threading.Lock()
 _mic_from_buffer = False
 _mic_manual = False
@@ -698,7 +699,7 @@ def _mic_close():
 
 def _mic_open(setting):
     """(Re)create PyAudio and the chosen mic stream at its native format."""
-    global _mic_fh
+    global _mic_fh, _mic_session
     st = _mic_state
     with _pa_lock:
         _mic_close()
@@ -729,6 +730,7 @@ def _mic_open(setting):
                         except OSError:
                             pass
                 _mic_new_file(rate, ch)
+                _mic_session = Path(_mic_fh.name)
         st["dev"] = dev
         _log(f"microphone opening: {dev['name']} {rate} Hz {ch} ch "
              f"(index {dev['index']})")
@@ -825,7 +827,8 @@ def _apply_cuts(data, path, cuts):
     return b"".join(out)
 
 
-def _pcm_tail(pattern, rate, channels, dur, end_time, sync, cuts=()):
+def _pcm_tail(pattern, rate, channels, dur, end_time, sync, cuts=(),
+              files=None):
     """Build a WAV holding the last `dur` seconds of `pattern` PCM files."""
     frame_bytes = channels * 2
     need = int(dur * rate) * frame_bytes
@@ -835,7 +838,10 @@ def _pcm_tail(pattern, rate, channels, dur, end_time, sync, cuts=()):
     drop = max(0, int((time.time() - end_time + sync) * rate)) * frame_bytes
     keep = need + drop
     cuts = tuple(cuts)
-    files = sorted(BUFFER_DIR.glob(pattern))
+    if files is None:
+        files = sorted(BUFFER_DIR.glob(pattern))
+    else:
+        files = sorted(files)
     # Restart gaps are removed below, so read that much extra audio. A gap
     # that spans a rotation can outlast a minute of retries, so measure the
     # skipped bytes in the files instead of assuming 5 s.
@@ -923,7 +929,13 @@ def _mic_tail(dur, end_time, manual=False, cuts=()):
                 _mic_fh.flush()
         except Exception:
             pass
-    if not any(BUFFER_DIR.glob("mic_*.pcm")):
+    # Turning the mic off closes its chunk; on the next enable a new chunk
+    # starts. Older chunks are another session and must play as silence, not
+    # reappear at the end of the next replay.
+    files = sorted(BUFFER_DIR.glob("mic_*.pcm"))
+    if _mic_session is not None:
+        files = [p for p in files if p.name >= _mic_session.name]
+    if not files:
         return None
     sync = None
     if manual:
@@ -933,7 +945,7 @@ def _mic_tail(dur, end_time, manual=False, cuts=()):
         sync = next((v for k, v in AUDIO_SYNC_BY_DEVICE.items()
                      if k in dev_name), MIC_SYNC_SECONDS)
     return _pcm_tail("mic_*.pcm", rate, channels, dur, end_time, sync,
-                     cuts=cuts)
+                     cuts=cuts, files=files)
 
 
 def _audio_marks():
