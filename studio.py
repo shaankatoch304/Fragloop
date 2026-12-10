@@ -824,7 +824,7 @@ def mic_devices():
 
 
 def recycle(path):
-    """Move to the Recycle Bin (FOF_ALLOWUNDO) so a misclick is undoable."""
+    """Move to the Recycle Bin, or ask before permanently deleting it."""
     class Op(ctypes.Structure):
         _fields_ = [("hwnd", ctypes.c_void_p),
                     ("wFunc", ctypes.c_uint),
@@ -839,8 +839,12 @@ def recycle(path):
     op = Op()
     op.wFunc = 3                                    # FO_DELETE
     op.pFrom = ctypes.cast(keep, ctypes.c_wchar_p)  # double-NUL terminated
-    op.fFlags = 0x0040 | 0x0010 | 0x0004 | 0x0400   # UNDO|NOCONFIRM|SILENT|NOERRORUI
-    return ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) == 0
+    # UNDO|NOCONFIRM|SILENT|NOERRORUI|NUKEWARNING: a clip too big for the
+    # bin would otherwise be deleted for good without asking.
+    op.fFlags = 0x0040 | 0x0010 | 0x0004 | 0x0400 | 0x4000
+    result = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    # A "No" on the permanent-delete warning still returns zero.
+    return result == 0 and not op.aborted
 
 
 def logo_pixmap(size=32):
