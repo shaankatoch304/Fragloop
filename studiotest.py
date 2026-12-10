@@ -61,11 +61,13 @@ def row_for(path):
 
 def test_types_and_labels(root):
     make_png(root / "shot.png")
-    for name in ("clip_replay.mp4", "clip.mp4", "clip.mkv"):
+    for name in ("clip_replay.mp4", "clip_replay_2.mp4", "clip.mp4",
+                 "clip.mkv"):
         (root / name).write_bytes(b"")
     cases = [
         ("shot.png", "shotTag", "Screenshot"),
         ("clip_replay.mp4", "bufferTag", "Replay"),
+        ("clip_replay_2.mp4", "bufferTag", "Replay"),
         ("clip.mp4", "recordTag", "Recording"),
         ("clip.mkv", "recordTag", "Recording"),
     ]
@@ -342,8 +344,8 @@ def test_delete_failure_is_reported(root):
 
 
 def test_library_filter(root):
-    names = ["shot.png", "clip_replay.mp4", "clip.mp4", "clip.mkv",
-             "old.part.png", "new.part.mp4", "notes.txt"]
+    names = ["shot.png", "clip_replay.mp4", "clip_replay_2.mp4", "clip.mp4",
+             "clip.mkv", "old.part.png", "new.part.mp4", "notes.txt"]
     for index, name in enumerate(names):
         path = root / name
         path.write_bytes(b"")
@@ -361,7 +363,8 @@ def test_library_filter(root):
     finally:
         studio.CAPTURE_DIRS = original
     got = [path.name for path in files]
-    want = ["clip.mkv", "clip.mp4", "clip_replay.mp4", "shot.png"]
+    want = ["clip.mkv", "clip.mp4", "clip_replay_2.mp4", "clip_replay.mp4",
+            "shot.png"]
     check(got == want, f"library filter {got!r} != {want!r}")
 
 
