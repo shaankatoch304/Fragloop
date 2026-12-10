@@ -1788,6 +1788,44 @@ def test_closed_segments(root):
         recorder.BUFFER_DIR = original
 
 
+def test_segment_durations(root):
+    import recorder
+    folder = root / "durs"
+    folder.mkdir()
+    first = folder / "buf_1000_000000.mkv"
+    short = folder / "buf_1000_000001.mkv"
+    restarted = folder / "buf_2000_000000.mkv"
+    last = folder / "buf_2000_000001.mkv"
+    for p in (first, short, restarted, last):
+        p.write_bytes(b"x")
+    probed = []
+    original = recorder._probe_duration
+    recorder._probe_duration = lambda p: probed.append(p.name) or {
+        short.name: 0.5, last.name: 2.0}[p.name]
+    try:
+        chosen = [first, short, restarted, last]
+        durations = recorder._segment_durations(chosen)
+        check(durations == [2.0, 0.5, 2.0, 2.0],
+              f"short restart segment mis-counted: {durations!r}")
+        check(probed == [short.name, last.name],
+              f"probed segments inside one run: {probed!r}")
+        listfile = folder / "list.txt"
+        recorder._concat_lines(chosen, listfile, durations)
+        text = listfile.read_text(encoding="utf-8")
+        check("duration 0.500000" in text,
+              f"concat list kept the 2 s guess: {text!r}")
+        check(text.count("duration 2.000000") == 3,
+              f"concat list durations wrong: {text!r}")
+        recorder._concat_lines(chosen, listfile)
+        check("duration 0.500000" in listfile.read_text(encoding="utf-8"),
+              "default concat list ignored the measured duration")
+        recorder._probe_duration = lambda p: 0.0
+        check(recorder._segment_durations([last]) == [2.0],
+              "unreadable segment lost the SEGMENT_SECONDS fallback")
+    finally:
+        recorder._probe_duration = original
+
+
 def test_audio_args(root):
     import recorder
     check(recorder._audio_args(None, None) == ([], []),
@@ -2013,7 +2051,7 @@ def main():
              test_strip_cache,
              test_video_args, test_encoder_fallback, test_capture_fps,
              test_keyframe_args,
-             test_closed_segments,
+             test_closed_segments, test_segment_durations,
              test_audio_args, test_pcm_tail, test_audio_cut_ranges,
              test_pcm_tail_cuts, test_uninstall]
     with tempfile.TemporaryDirectory() as temp:
