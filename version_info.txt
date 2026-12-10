@@ -12,11 +12,11 @@ VSVersionInfo(
   kids=[
     StringFileInfo([
       StringTable('040904B0', [
-        StringStruct('CompanyName', 'Fragloop'),
+        StringStruct('CompanyName', 'Shaan Katoch'),
         StringStruct('FileDescription', 'Fragloop game clip recorder'),
         StringStruct('FileVersion', '0.4.6'),
         StringStruct('InternalName', 'Fragloop'),
-        StringStruct('LegalCopyright', 'Copyright (c) 2026 Fragloop'),
+        StringStruct('LegalCopyright', 'Copyright (c) 2026 Shaan Katoch'),
         StringStruct('OriginalFilename', 'Fragloop.exe'),
         StringStruct('ProductName', 'Fragloop'),
         StringStruct('ProductVersion', '0.4.6')

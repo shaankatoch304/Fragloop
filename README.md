@@ -3,7 +3,7 @@
 [![checks](https://github.com/shaankatoch304/Fragloop/actions/workflows/checks.yml/badge.svg)](https://github.com/shaankatoch304/Fragloop/actions/workflows/checks.yml)
 
 GPU-direct game clip recorder for Windows, with a replay buffer you can set
-from 1 to 15 minutes.
+from 1 to 15 minutes. Developed by [Shaan Katoch](https://github.com/shaankatoch304).
 
 **Status: beta.** NVIDIA and Intel paths are hardware-tested; AMD support is
 implemented but not verified on an AMD machine.
@@ -243,8 +243,9 @@ than a public issue.
 
 ## License
 
-Source is available to read; all rights reserved. Compiled builds may be shared
-free of charge for personal use. See [LICENSE](LICENSE).
+Source is available to read; all rights reserved. Copyright (c) 2026 Shaan
+Katoch. Compiled builds may be shared free of charge for personal use. See
+[LICENSE](LICENSE).
 
 ffmpeg is not included in this repository. Bundled builds ship FFmpeg under
 GPLv3; see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). If you

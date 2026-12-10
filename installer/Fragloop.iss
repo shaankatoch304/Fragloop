@@ -2,7 +2,7 @@
 
 #define MyAppName "Fragloop"
 #define MyAppVersion "0.4.6"
-#define MyAppPublisher "Fragloop"
+#define MyAppPublisher "Shaan Katoch"
 #define MyAppExeName "Fragloop.exe"
 
 [Setup]

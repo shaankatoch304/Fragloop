@@ -1463,6 +1463,9 @@ class Settings(QDialog):
         text.setObjectName("aboutText")
         text.setWordWrap(True)
         lay.addWidget(text)
+        author = QLabel("Developed by Shaan Katoch")
+        author.setObjectName("rowValue")
+        lay.addWidget(author)
         link = QLabel('<a href="https://github.com/shaankatoch304/Fragloop" '
                       'style="color:#aab2c4; text-decoration:none;">'
                       'GitHub repository</a>')
