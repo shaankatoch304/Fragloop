@@ -987,6 +987,40 @@ def test_screenshot_cleanup_failure(root):
         recorder.subprocess.run, recorder._notify, Path.unlink = original
 
 
+def test_screenshot_runs_one_at_a_time(root):
+    import recorder
+    original = (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+                recorder._log, recorder._shot_lock)
+    recorder.SHOT_DIR = root
+    recorder._shot_lock = threading.Lock()
+    notices, calls = [], []
+    recorder._notify = notices.append
+    recorder._log = lambda text: None
+    started = threading.Event()
+    release = threading.Event()
+
+    def run(*args, **kwargs):
+        calls.append(True)
+        started.set()
+        release.wait(5)
+        return SimpleNamespace(returncode=1)
+
+    recorder.subprocess.run = run
+    first = threading.Thread(target=recorder._take_screenshot, daemon=True)
+    try:
+        first.start()
+        check(started.wait(2), "the first screenshot did not start")
+        recorder._take_screenshot()
+        check(len(calls) == 1, "a second screenshot ran beside the first")
+        check("Screenshot already in progress" in notices,
+              f"no busy notice: {notices!r}")
+    finally:
+        release.set()
+        first.join(5)
+        (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+         recorder._log, recorder._shot_lock) = original
+
+
 def test_recording_room_check(root):
     import recorder
     original = recorder.shutil.disk_usage
@@ -2191,6 +2225,7 @@ def main():
              test_replay_off_starts_buffer,
              test_replay_off_during_recording,
              test_screenshot_cleanup_failure,
+             test_screenshot_runs_one_at_a_time,
              test_recording_room_check,
              test_recording_path_avoids_collisions,
              test_log_rotation, test_zero_size_text,
