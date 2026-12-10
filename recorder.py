@@ -1713,6 +1713,14 @@ def _save_buffer_recording():
 
 
 def _stop():
+    # The save below reads segments, the list file and the WAV tail out of
+    # BUFFER_DIR. A buffer restart deletes that folder, and only checks
+    # _save_lock, so keeping the save in it makes the stop atomic.
+    with _save_lock:
+        _stop_locked()
+
+
+def _stop_locked():
     global _proc, _recording, _wav, _audio_ok
     global _manual_audio_keep, _manual_video_keep
     global _manual_segments, _manual_first
