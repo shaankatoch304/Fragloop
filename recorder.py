@@ -1827,22 +1827,38 @@ def _stop_locked():
     except subprocess.TimeoutExpired:
         rc = "timeout"
     if rc == 0:
-        os.replace(part, _final)
-        _video.unlink(missing_ok=True)
-        for tmp in (_wav, mic):
+        try:
+            os.replace(part, _final)
+        except OSError as e:
+            # A player or scanner holding the target must not lose the clip;
+            # keep the raw video and use the .mkv fallback below.
+            _log(f"recording rename failed: {e!r}")
+            rc = "rename"
+        else:
             try:
-                if tmp:
-                    tmp.unlink(missing_ok=True)
+                _video.unlink(missing_ok=True)
             except OSError:
-                pass  # still held by the audio thread; harmless leftover
-        _log(f"recording saved: {_final.name}")
-        _notify(f"Saved {_final.name}")
-    else:
-        _log(f"recording mux failed ({rc})")
+                pass  # the MP4 is safe; the raw file is pruned later
+            for tmp in (_wav, mic):
+                try:
+                    if tmp:
+                        tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass  # still held by the audio thread; harmless leftover
+            _log(f"recording saved: {_final.name}")
+            _notify(f"Saved {_final.name}")
+            return
+    _log(f"recording mux failed ({rc})")
+    try:
         part.unlink(missing_ok=True)
         _final.unlink(missing_ok=True)
-        _video.rename(_final.with_suffix(".mkv"))
-        _notify("Saved as .mkv (mux failed)")
+        fallback = _final.with_suffix(".mkv")
+        _video.rename(fallback)
+    except OSError as e:
+        _log(f"recording fallback failed: {e!r}")
+        _notify("Recording save failed - see recorder.log")
+    else:
+        _notify(f"Saved as {fallback.name} (mux failed)")
 
 
 def _toggle(icon=None, item=None):
