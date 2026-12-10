@@ -1253,6 +1253,7 @@ def _buffer_stop_all():
 
 
 _save_lock = threading.Lock()
+_shot_lock = threading.Lock()
 _recover_lock = threading.Lock()
 
 
@@ -1494,37 +1495,44 @@ def _screenshot(icon=None, item=None):
 
 
 def _take_screenshot():
-    stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    out = SHOT_DIR / f"{stamp}_screenshot.png"
-    tmp = out.with_name(out.stem + ".part.png")
-    n = 2
-    while out.exists() or tmp.exists():
-        out = SHOT_DIR / f"{stamp}_screenshot_{n}.png"
+    if not _shot_lock.acquire(blocking=False):
+        # Two captures in the same second used to fight over one temp name.
+        _notify("Screenshot already in progress")
+        return
+    try:
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        out = SHOT_DIR / f"{stamp}_screenshot.png"
         tmp = out.with_name(out.stem + ".part.png")
-        n += 1
-    # Write beside the final name, then rename, so the library never shows a
-    # half-written PNG.
-    try:
-        r = subprocess.run(
-            [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
-             # A fast input rate makes the first frame ready at once.
-             "-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=60",
-             "-vf", "hwdownload,format=bgra", "-frames:v", "1", str(tmp)],
-            check=False, creationflags=subprocess.CREATE_NO_WINDOW,
-            timeout=SHOT_TIMEOUT)
-        if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
-            os.replace(tmp, out)
-            _log(f"screenshot saved: {out.name}")
-            _notify(f"Screenshot saved: {out.name}")
-            return
-        _log(f"screenshot failed ({r.returncode})")
-    except Exception as e:
-        _log(f"screenshot failed: {e!r}")
-    try:
-        tmp.unlink(missing_ok=True)
-    except OSError:
-        pass  # a scanner still holds it; the next capture gets a new name
-    _notify("Screenshot failed - see recorder.log")
+        n = 2
+        while out.exists() or tmp.exists():
+            out = SHOT_DIR / f"{stamp}_screenshot_{n}.png"
+            tmp = out.with_name(out.stem + ".part.png")
+            n += 1
+        # Write beside the final name, then rename, so the library never shows
+        # a half-written PNG.
+        try:
+            r = subprocess.run(
+                [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
+                 # A fast input rate makes the first frame ready at once.
+                 "-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=60",
+                 "-vf", "hwdownload,format=bgra", "-frames:v", "1", str(tmp)],
+                check=False, creationflags=subprocess.CREATE_NO_WINDOW,
+                timeout=SHOT_TIMEOUT)
+            if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
+                os.replace(tmp, out)
+                _log(f"screenshot saved: {out.name}")
+                _notify(f"Screenshot saved: {out.name}")
+                return
+            _log(f"screenshot failed ({r.returncode})")
+        except Exception as e:
+            _log(f"screenshot failed: {e!r}")
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass  # a scanner still holds it; the next capture gets a new name
+        _notify("Screenshot failed - see recorder.log")
+    finally:
+        _shot_lock.release()
 
 
 def _toggle_buffer(icon=None, item=None):
