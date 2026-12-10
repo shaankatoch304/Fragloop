@@ -483,6 +483,7 @@ def test_pending_rows(root):
         os.utime(stale, (stamp, stamp))
         files = studio.Studio.clips(SimpleNamespace(settings=Settings()))
         check(stale not in files, "stale part shown forever")
+        check(not stale.exists(), "stale part kept on disk forever")
     finally:
         studio.CAPTURE_DIRS = original_dir
 
