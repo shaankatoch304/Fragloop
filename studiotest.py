@@ -721,6 +721,7 @@ def test_prune_cleans_stale_temp_files(root):
     recorder.KEEP_AUDIO_FILES = 2
     try:
         for name in ("tail_1.wav", "save_x.mkv", "list_x.txt",
+                     "2026-11-27_01-00-00.video.mkv",
                      "buf_1.mkv", "buf_2.mkv", "buf_3.mkv",
                      "aud_1.pcm", "aud_2.pcm", "aud_3.pcm"):
             path = root / name
@@ -732,6 +733,7 @@ def test_prune_cleans_stale_temp_files(root):
         recorder._prune_buffer()
         check(fresh.exists(), "active tail was pruned")
         for name in ("tail_1.wav", "save_x.mkv", "list_x.txt",
+                     "2026-11-27_01-00-00.video.mkv",
                      "buf_1.mkv", "aud_1.pcm"):
             check(not (root / name).exists(), f"stale temp {name} kept")
         for name in ("buf_3.mkv", "aud_3.pcm"):
