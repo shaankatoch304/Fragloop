@@ -911,6 +911,26 @@ def test_replay_off_starts_buffer(root):
          recorder._quitting) = original
 
 
+def test_replay_off_during_recording(root):
+    import recorder
+    original = (recorder._recording, recorder._buffer_start,
+                recorder._notify, recorder._save_lock, recorder._recover_lock)
+    calls, notices = [], []
+    recorder._recording = True
+    recorder._buffer_start = lambda: calls.append(True) or True
+    recorder._notify = notices.append
+    recorder._save_lock = threading.Lock()
+    recorder._recover_lock = threading.Lock()
+    try:
+        recorder._recover_buffer()
+        check(not calls, "replay buffer started under a direct recording")
+        check(notices == ["Stop the recording before changing the buffer"],
+              f"recover message {notices!r}")
+    finally:
+        (recorder._recording, recorder._buffer_start,
+         recorder._notify, recorder._save_lock, recorder._recover_lock) = original
+
+
 def test_recording_room_check(root):
     import recorder
     original = recorder.shutil.disk_usage
@@ -2038,6 +2058,7 @@ def main():
              test_manual_clip_uses_buffer,
              test_buffer_failure_stops_audio,
              test_replay_off_starts_buffer,
+             test_replay_off_during_recording,
              test_recording_room_check,
              test_recording_path_avoids_collisions,
              test_log_rotation, test_zero_size_text,
