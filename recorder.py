@@ -1495,7 +1495,10 @@ def _take_screenshot():
         _log(f"screenshot failed ({r.returncode})")
     except Exception as e:
         _log(f"screenshot failed: {e!r}")
-    tmp.unlink(missing_ok=True)
+    try:
+        tmp.unlink(missing_ok=True)
+    except OSError:
+        pass  # a scanner still holds it; the next capture gets a new name
     _notify("Screenshot failed - see recorder.log")
 
 
