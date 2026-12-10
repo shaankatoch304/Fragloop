@@ -1261,14 +1261,37 @@ def _concat_line(path):
     return "file '" + path.as_posix().replace("'", "'\\''") + "'"
 
 
-def _concat_lines(chosen, listfile):
-    # Every closed segment holds exactly SEGMENT_SECONDS of CFR video.
+def _segment_run(path):
+    """Name prefix shared by the segments of one ffmpeg run."""
+    return path.name.rsplit("_", 1)[0]
+
+
+def _segment_durations(chosen):
+    """Real segment lengths; only the last segment of a run can be short.
+
+    A bitrate change or crash kills ffmpeg between rotations, so that run's
+    final segment is shorter than SEGMENT_SECONDS. Declaring 2 s for it
+    leaves a gap in the video and shifts every later frame out of sync.
+    """
+    durations = []
+    for i, p in enumerate(chosen):
+        nxt = chosen[i + 1] if i + 1 < len(chosen) else None
+        if nxt is not None and _segment_run(p) == _segment_run(nxt):
+            durations.append(float(SEGMENT_SECONDS))
+        else:
+            durations.append(_probe_duration(p) or float(SEGMENT_SECONDS))
+    return durations
+
+
+def _concat_lines(chosen, listfile, durations=None):
     # File ctimes drift by tens of ms, and using those deltas as the
     # concat durations crams boundary frames onto the same timestamp
-    # (visible judder every 2 s), so declare the exact segment length.
+    # (visible judder every 2 s), so declare the measured segment length.
+    if durations is None:
+        durations = _segment_durations(chosen)
     lines = []
-    for p in chosen:
-        lines += [_concat_line(p), f"duration {SEGMENT_SECONDS:.6f}"]
+    for p, dur in zip(chosen, durations):
+        lines += [_concat_line(p), f"duration {dur:.6f}"]
     listfile.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -1298,13 +1321,14 @@ def _concat_only(chosen, listfile, out):
 def _mux_buffer_segments(chosen, listfile, part):
     """Mux buffer segments and their audio straight into `part`.
 
-    Every closed segment is exactly SEGMENT_SECONDS of CFR video, so the
-    segment count gives the duration without probing or making a second
-    full-size video copy. Returns the duration, or 0 on failure.
+    Segments inside one ffmpeg run are SEGMENT_SECONDS long, so only the
+    last segment of each run needs probing. Returns the duration, or 0 on
+    failure.
     """
     parts = list(chosen)
     while parts:
-        dur = len(parts) * SEGMENT_SECONDS
+        durations = _segment_durations(parts)
+        dur = sum(durations)
         cuts = tuple(_buffer_cuts)
         # The segment mtime trails its last frame by the encoder queue.
         # Add that lag back or the audio plays early.
@@ -1312,7 +1336,7 @@ def _mux_buffer_segments(chosen, listfile, part):
         wav = _buffer_audio_tail(dur, end_time, cuts=cuts)
         mic = _mic_tail(dur, end_time, cuts=cuts)
         try:
-            _concat_lines(parts, listfile)
+            _concat_lines(parts, listfile, durations)
             cmd = [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
                    "-f", "concat", "-safe", "0", "-i", str(listfile)]
             ain, amap = _audio_args(wav, mic)
