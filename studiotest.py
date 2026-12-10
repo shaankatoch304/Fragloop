@@ -1941,6 +1941,27 @@ def test_pcm_tail_cuts(root):
         recorder.BUFFER_DIR = original
 
 
+def test_pcm_tail_long_cut(root):
+    import recorder
+    original = recorder.BUFFER_DIR
+    recorder.BUFFER_DIR = root
+    try:
+        rate, channels = 1000, 1
+        first = root / "aud_long_1.pcm"
+        second = root / "aud_long_2.pcm"
+        first.write_bytes(b"\x01" * 2000)
+        second.write_bytes(b"\x02" * 14000 + b"\x03" * 6000)
+        cuts = ((first, 2000, second, 14000),)
+        wav = recorder._pcm_tail("aud_long_*.pcm", rate, channels, 4,
+                                 time.time(), 0.0, cuts=cuts)
+        with wave.open(str(wav), "rb") as w:
+            data = w.readframes(w.getnframes())
+        check(data == b"\x01" * 2000 + b"\x03" * 6000,
+              "a restart gap longer than 5 s lost the start of the replay")
+    finally:
+        recorder.BUFFER_DIR = original
+
+
 def test_uninstall(root):
     if os.name != "nt":
         return
@@ -2095,7 +2116,7 @@ def main():
              test_keyframe_args,
              test_closed_segments, test_segment_durations,
              test_audio_args, test_pcm_tail, test_audio_cut_ranges,
-             test_pcm_tail_cuts, test_uninstall]
+             test_pcm_tail_cuts, test_pcm_tail_long_cut, test_uninstall]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
