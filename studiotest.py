@@ -853,6 +853,42 @@ def test_manual_clip_uses_buffer(root):
          recorder._manual_audio_keep) = original
 
 
+def test_manual_save_holds_the_save_lock(root):
+    import recorder
+    original = (recorder._proc, recorder._recording, recorder._audio_thread,
+                recorder._mic_manual, recorder._manual_segments,
+                recorder._manual_first, recorder._manual_video_keep,
+                recorder._manual_audio_keep, recorder._icon,
+                recorder._save_buffer_recording, recorder._save_lock,
+                recorder._audio_stop.is_set())
+    recorder._proc = None
+    recorder._recording = True
+    recorder._audio_thread = None
+    recorder._mic_manual = False
+    recorder._manual_segments = set()
+    recorder._manual_first = None
+    recorder._manual_video_keep = True
+    recorder._manual_audio_keep = True
+    recorder._icon = None
+    recorder._save_lock = threading.Lock()
+    held = []
+    recorder._save_buffer_recording = lambda: held.append(
+        recorder._save_lock.locked())
+    try:
+        recorder._stop()
+        check(held == [True], "the clip save did not hold the buffer lock")
+        check(not recorder._save_lock.locked(), "the clip save leaked the lock")
+        check(not recorder._manual_video_keep,
+              "a stopped clip kept the buffer files forever")
+    finally:
+        (recorder._proc, recorder._recording, recorder._audio_thread,
+         recorder._mic_manual, recorder._manual_segments,
+         recorder._manual_first, recorder._manual_video_keep,
+         recorder._manual_audio_keep, recorder._icon,
+         recorder._save_buffer_recording, recorder._save_lock) = original[:11]
+        recorder._audio_stop.set() if original[11] else recorder._audio_stop.clear()
+
+
 def test_buffer_failure_stops_audio(root):
     import recorder
     original = (recorder._log, recorder._notify, recorder._buffer_on,
@@ -2123,6 +2159,7 @@ def main():
              test_prune_cleans_stale_temp_files,
              test_manual_audio_anchor, test_manual_audio_keep,
              test_manual_clip_uses_buffer,
+             test_manual_save_holds_the_save_lock,
              test_buffer_failure_stops_audio,
              test_replay_off_starts_buffer,
              test_replay_off_during_recording,
