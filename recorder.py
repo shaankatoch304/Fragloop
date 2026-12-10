@@ -1237,7 +1237,11 @@ def _recover_buffer():
         _notify("Replay buffer is starting - try Alt+P again shortly")
         return
     try:
-        if _save_lock.locked():
+        if _recording:
+            # Starting the buffer would launch a second encoder, loopback
+            # capture and mic loop beside the direct recording.
+            _notify("Stop the recording before changing the buffer")
+        elif _save_lock.locked():
             _notify("A replay save is already running")
         elif _buffer_start():
             _notify("Replay buffer was off - starting it now. "
