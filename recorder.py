@@ -1039,6 +1039,7 @@ def _prune_buffer():
                           ("mic_*.pcm", KEEP_AUDIO_FILES),
                           ("tail_*.wav", 0),
                           ("save_*.mkv", 0),
+                          ("*.video.mkv", 0),
                           ("list_*.txt", 0)):
             # A manual clip can run past the ~1 h audio window; deleting a
             # chunk it still needs makes the clip start with silence.
