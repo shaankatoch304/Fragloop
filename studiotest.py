@@ -1998,6 +1998,33 @@ def test_pcm_tail_long_cut(root):
         recorder.BUFFER_DIR = original
 
 
+def test_mic_tail_ignores_the_previous_session(root):
+    import recorder
+    original = (recorder.BUFFER_DIR, recorder._mic_setting, recorder._mic_lock,
+                recorder._mic_fh, recorder._mic_state, recorder._mic_session)
+    old = root / "mic_9999999998.000.pcm"
+    new = root / "mic_9999999999.000.pcm"
+    old.write_bytes(b"\x01" * 2000)
+    new.write_bytes(b"\x02" * 2000)
+    recorder.BUFFER_DIR = root
+    recorder._mic_setting = lambda: ""
+    recorder._mic_lock = threading.Lock()
+    recorder._mic_fh = None
+    recorder._mic_state = {"rate": 1000, "ch": 1, "dev": {"name": ""}}
+    recorder._mic_session = new
+    try:
+        wav = recorder._mic_tail(2, time.time(), manual=True)
+        with wave.open(str(wav), "rb") as w:
+            data = w.readframes(w.getnframes())
+        check(data == b"\x00" * 2000 + b"\x02" * 2000,
+              "mic audio from before the mic was re-enabled leaked into a save")
+    finally:
+        old.unlink(missing_ok=True)
+        new.unlink(missing_ok=True)
+        (recorder.BUFFER_DIR, recorder._mic_setting, recorder._mic_lock,
+         recorder._mic_fh, recorder._mic_state, recorder._mic_session) = original
+
+
 def test_recycle_flags(root):
     import ctypes
     import studio
@@ -2179,7 +2206,9 @@ def main():
              test_keyframe_args,
              test_closed_segments, test_segment_durations,
              test_audio_args, test_pcm_tail, test_audio_cut_ranges,
-             test_pcm_tail_cuts, test_pcm_tail_long_cut, test_recycle_flags,
+             test_pcm_tail_cuts, test_pcm_tail_long_cut,
+             test_mic_tail_ignores_the_previous_session,
+             test_recycle_flags,
              test_uninstall]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
