@@ -835,11 +835,24 @@ def _pcm_tail(pattern, rate, channels, dur, end_time, sync, cuts=()):
     drop = max(0, int((time.time() - end_time + sync) * rate)) * frame_bytes
     keep = need + drop
     cuts = tuple(cuts)
-    # Restart gaps are removed below, so read that much extra audio.
-    extra = sum(max(0, last - first) if start == end
-                else rate * frame_bytes * 5
-                for start, first, end, last in cuts)
     files = sorted(BUFFER_DIR.glob(pattern))
+    # Restart gaps are removed below, so read that much extra audio. A gap
+    # that spans a rotation can outlast a minute of retries, so measure the
+    # skipped bytes in the files instead of assuming 5 s.
+    order = {p: i for i, p in enumerate(files)}
+    extra = 0
+    for start, first, end, last in cuts:
+        i, j = order.get(start), order.get(end)
+        if start == end:
+            extra += max(0, last - first)
+        elif i is not None and j is not None and i < j:
+            try:
+                extra += max(0, files[i].stat().st_size - first)
+            except OSError:
+                extra += rate * frame_bytes * 60
+            extra += last
+        elif j is not None:
+            extra += last  # the start chunk was already pruned
     chunks, total = [], 0
     for p in reversed(files):
         try:
