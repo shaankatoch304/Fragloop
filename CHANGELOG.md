@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- Replay muxing now declares each ffmpeg run's real duration, so a restart or
+  bitrate change no longer leaves a gap that shifts later audio out of sync.
+  Restart audio cuts are sized from the actual files, so an encoder stall
+  longer than five seconds is dropped completely instead of drifting.
+- `Alt+P` during a direct recording no longer starts a second replay buffer;
+  it asks you to stop the recording first.
+- A screenshot that cannot delete its temp file still reports the failure, and
+  two `Alt+F` presses in the same second no longer fight over one temp name.
+- Turning the microphone off and on again no longer mixes audio from before the
+  re-enable into the next replay or clip save.
+- Manual clips hold the buffer's save lock while they read segments, so a
+  buffer restart cannot delete the files out from under a save.
+- Deleting a clip too large for the Recycle Bin now warns before permanent
+  deletion, and cancelling that warning counts as a failed delete.
+- Crashed saves clean up after themselves: hidden `.part` files are removed
+  after 30 minutes, raw `.video.mkv` files left by a crashed recording are
+  pruned, and cached thumbnails for deleted clips no longer accumulate.
+- If the final recording rename fails because another app holds the target, the
+  clip is kept as `.mkv` instead of being lost.
+- Replays whose name had to take a collision suffix (`_replay_2.mp4`) are now
+  tagged as replays in the library.
+
 ## 0.4.6 - 2026-12-09
 
 - Capture now runs at up to 120 fps on a 120 Hz or faster display, so a game
