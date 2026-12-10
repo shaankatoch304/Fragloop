@@ -8,6 +8,7 @@ import math
 import os
 import queue
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -2991,7 +2992,9 @@ class ClipRow(QWidget):
         self.pending = ".part." in path.name
         self.shot = path.suffix.lower() == ".png"
         stem = path.stem.removesuffix(".part")
-        self.buffer = not self.shot and stem.endswith("_replay")
+        # Saved replays are `_replay.mp4` or `_replay_2.mp4` on a name clash.
+        self.buffer = (not self.shot
+                       and re.search(r"_replay(?:_\d+)?$", stem) is not None)
         self.setObjectName("shotRow" if self.shot else
                             "bufferRow" if self.buffer else "recordRow")
         self.setAttribute(Qt.WA_StyledBackground, True)
