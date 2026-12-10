@@ -3845,8 +3845,16 @@ class Studio(QMainWindow):
                 continue
             if ".part." in p.name:
                 # A save in progress is shown at once as "Saving…". Ignore
-                # screenshot parts (gone in a blink) and crashed leftovers.
-                if suffix == ".png" or time.time() - mtime > PART_MAX_AGE:
+                # screenshot parts (gone in a blink). A crashed save's part
+                # is hidden after PART_MAX_AGE; delete it too, or it sits
+                # in the folder forever.
+                if time.time() - mtime > PART_MAX_AGE:
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+                    continue
+                if suffix == ".png":
                     continue
             found.append((mtime, p))
         found.sort(key=lambda item: item[0],
