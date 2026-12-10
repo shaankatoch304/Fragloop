@@ -630,6 +630,27 @@ def cached_thumbnail(path):
     return load_image(dest)
 
 
+def prune_thumb_cache():
+    """Delete cached stills and strips whose source clip is gone."""
+    try:
+        cached = list(THUMB_DIR.iterdir())
+    except OSError:
+        return
+    for p in cached:
+        head, _, kind = p.name.rpartition("_")
+        stem, _, stamp = head.rpartition("_")
+        if kind not in ("v2.png", "shot.png", "strip.png") or not stamp.isdigit():
+            continue
+        if any((folder / f"{stem}{ext}").exists()
+               for folder in CAPTURE_DIRS
+               for ext in (".mp4", ".mkv", ".png")):
+            continue
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
 class ThumbnailLoader(QObject):
     """Build thumbnails off the UI thread; rows show a placeholder."""
     ready = Signal(str, str, float)
@@ -3522,6 +3543,7 @@ class Studio(QMainWindow):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(1000)
+        prune_thumb_cache()
         self.refresh()
 
     def showEvent(self, event):

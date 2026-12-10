@@ -547,6 +547,33 @@ def test_library_sort(root):
           f"oldest order {oldest!r}")
 
 
+def test_stale_thumbnail_cache_is_pruned(root):
+    media = root / "thumb-media"
+    thumbs = root / "thumb-cache"
+    media.mkdir()
+    thumbs.mkdir()
+    (media / "live.mp4").write_bytes(b"x")
+    (media / "shot.png").write_bytes(b"x")
+    keep = [thumbs / "live_123_v2.png",
+            thumbs / "live_123_strip.png",
+            thumbs / "shot_456_shot.png",
+            thumbs / "notes.png"]
+    for path in keep:
+        path.write_bytes(b"x")
+    orphan = thumbs / "deleted_789_v2.png"
+    orphan.write_bytes(b"x")
+    original = (studio.THUMB_DIR, studio.CAPTURE_DIRS)
+    studio.THUMB_DIR = thumbs
+    studio.CAPTURE_DIRS = (media,)
+    try:
+        studio.prune_thumb_cache()
+        check(not orphan.exists(), "thumbnail for a deleted clip was kept")
+        for path in keep:
+            check(path.exists(), f"live thumbnail {path.name} was pruned")
+    finally:
+        studio.THUMB_DIR, studio.CAPTURE_DIRS = original
+
+
 def test_screenshot_parts_stay_hidden(root):
     shot = root / "hidden.part.png"
     shot.write_bytes(b"")
@@ -2282,7 +2309,8 @@ def main():
              test_library_filter, test_library_scans_capture_folders,
              test_filename_is_plain_text,
              test_pending_rows, test_pending_finishes, test_library_sort,
-             test_screenshot_parts_stay_hidden, test_image_caps,
+             test_screenshot_parts_stay_hidden,
+             test_stale_thumbnail_cache_is_pruned, test_image_caps,
              test_pending_context_menu, test_keyboard_open,
              test_keyboard_delete, test_copy_path,
              test_quit_waits_for_save,
