@@ -892,6 +892,70 @@ def test_manual_save_holds_the_save_lock(root):
         recorder._audio_stop.set() if original[11] else recorder._audio_stop.clear()
 
 
+def test_stop_keeps_video_when_rename_fails(root):
+    import recorder
+    video = root / "stop-raw.video.mkv"
+    video.write_bytes(b"raw video")
+    final = root / "stop-clip.mp4"
+    part = final.with_name(final.stem + ".part.mp4")
+    original = (recorder._proc, recorder._recording, recorder._wav,
+                recorder._audio_ok, recorder._audio_thread,
+                recorder._mic_manual, recorder._manual_segments,
+                recorder._manual_first, recorder._manual_video_keep,
+                recorder._manual_audio_keep, recorder._video, recorder._final,
+                recorder._video_started, recorder._audio_from_buffer,
+                recorder._mic_from_buffer, recorder._icon,
+                recorder._notify, recorder._log, recorder.subprocess.run,
+                recorder.os.replace, recorder._audio_stop.is_set())
+    notices, logs = [], []
+    recorder._proc = None
+    recorder._recording = True
+    recorder._wav = None
+    recorder._audio_ok = False
+    recorder._audio_thread = None
+    recorder._mic_manual = False
+    recorder._manual_segments = None
+    recorder._manual_first = None
+    recorder._manual_video_keep = False
+    recorder._manual_audio_keep = False
+    recorder._video = video
+    recorder._final = final
+    recorder._video_started = 0.0
+    recorder._audio_from_buffer = False
+    recorder._mic_from_buffer = False
+    recorder._icon = None
+    recorder._notify = notices.append
+    recorder._log = logs.append
+
+    def fake_run(cmd, **kwargs):
+        Path(cmd[-1]).write_bytes(b"muxed")
+        return SimpleNamespace(returncode=0)
+
+    recorder.subprocess.run = fake_run
+    recorder.os.replace = lambda src, dst: (
+        _ for _ in ()).throw(OSError("target locked"))
+    try:
+        recorder._stop_locked()
+        check(not part.exists(), "failed rename left the part file behind")
+        check(not final.exists(), "a broken clip was published anyway")
+        fallback = final.with_suffix(".mkv")
+        check(fallback.read_bytes() == b"raw video",
+              "a failed rename lost the recording")
+        check(any("Saved" in text and ".mkv" in text for text in notices),
+              f"no fallback notice: {notices!r}")
+    finally:
+        (recorder._proc, recorder._recording, recorder._wav,
+         recorder._audio_ok, recorder._audio_thread,
+         recorder._mic_manual, recorder._manual_segments,
+         recorder._manual_first, recorder._manual_video_keep,
+         recorder._manual_audio_keep, recorder._video, recorder._final,
+         recorder._video_started, recorder._audio_from_buffer,
+         recorder._mic_from_buffer, recorder._icon,
+         recorder._notify, recorder._log, recorder.subprocess.run,
+         recorder.os.replace) = original[:20]
+        recorder._audio_stop.set() if original[20] else recorder._audio_stop.clear()
+
+
 def test_buffer_failure_stops_audio(root):
     import recorder
     original = (recorder._log, recorder._notify, recorder._buffer_on,
@@ -2224,6 +2288,7 @@ def main():
              test_manual_audio_anchor, test_manual_audio_keep,
              test_manual_clip_uses_buffer,
              test_manual_save_holds_the_save_lock,
+             test_stop_keeps_video_when_rename_fails,
              test_buffer_failure_stops_audio,
              test_replay_off_starts_buffer,
              test_replay_off_during_recording,
