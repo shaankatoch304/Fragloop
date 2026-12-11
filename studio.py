@@ -870,8 +870,14 @@ def size_text(n):
     if n >= 2**30:
         return f"{n / 2**30:.2f} GB"
     if n >= 2**20:
-        return f"{n / 2**20:.0f} MB"
-    return f"{max(1, round(n / 2**10))} KB"
+        mb = round(n / 2**20)
+        if mb < 1024:
+            return f"{mb} MB"
+        return f"{n / 2**30:.2f} GB"
+    kb = round(n / 2**10)
+    if kb < 1024:
+        return f"{max(1, kb)} KB"
+    return f"{n / 2**20:.0f} MB"
 
 
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
