@@ -635,6 +635,19 @@ def load_image(path):
     return None if img.isNull() else img
 
 
+def _thumbnail_cache_ok(dest):
+    """A cached thumbnail is reusable only while it still decodes."""
+    if not dest.exists():
+        return False
+    if load_image(dest) is not None:
+        return True
+    try:
+        dest.unlink()
+    except OSError:
+        pass
+    return False
+
+
 def thumbnail(path):
     """A frame 10% in, cached next to the app data."""
     try:
@@ -644,7 +657,7 @@ def thumbnail(path):
     THUMB_DIR.mkdir(parents=True, exist_ok=True)
     if path.suffix.lower() == ".png":
         dest = THUMB_DIR / f"{path.stem}_{stamp}_shot.png"
-        if not dest.exists():
+        if not _thumbnail_cache_ok(dest):
             img = load_image(path)
             if img is None:
                 return None
@@ -669,7 +682,7 @@ def thumbnail(path):
                 return None
         return dest if dest.exists() else None
     dest = THUMB_DIR / f"{path.stem}_{stamp}_v2.png"
-    if not dest.exists():
+    if not _thumbnail_cache_ok(dest):
         dur = duration(path)
         ss = max(1.0, dur * 0.1) if dur else 1.0
         part = dest.with_name(dest.stem + ".part.png")
