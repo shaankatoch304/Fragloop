@@ -1268,8 +1268,18 @@ def test_preferences_escape(root):
     original = studio.mic_devices
     studio.mic_devices = lambda: []
     try:
-        dialog = studio.Settings(FakeStudio())
+        fake = FakeStudio()
+        fake.settings.data["opacity"] = "not-a-number"
+        dialog = studio.Settings(fake)
         dialog.show()
+        check(dialog.opacity.value() == 95,
+              f"corrupt opacity loaded as {dialog.opacity.value()}")
+        check(studio.opacity_percent("not-a-number") == 95,
+              "a corrupt saved opacity did not fall back")
+        check(studio.opacity_percent(0) == 75,
+              "a saved opacity below the slider range was not clamped")
+        check(studio.opacity_percent(120) == 100,
+              "a saved opacity above the slider range was not clamped")
         app.processEvents()
         check(dialog.nav.focusPolicy() != Qt.NoFocus,
               "Preferences rail cannot be reached from the keyboard")
