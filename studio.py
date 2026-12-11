@@ -637,9 +637,13 @@ def load_image(path):
 
 def thumbnail(path):
     """A frame 10% in, cached next to the app data."""
+    try:
+        stamp = int(path.stat().st_mtime)
+    except OSError:
+        return None
     THUMB_DIR.mkdir(parents=True, exist_ok=True)
     if path.suffix.lower() == ".png":
-        dest = THUMB_DIR / f"{path.stem}_{int(path.stat().st_mtime)}_shot.png"
+        dest = THUMB_DIR / f"{path.stem}_{stamp}_shot.png"
         if not dest.exists():
             img = load_image(path)
             if img is None:
@@ -651,7 +655,7 @@ def thumbnail(path):
             if not img.save(str(dest)):
                 return None
         return dest if dest.exists() else None
-    dest = THUMB_DIR / f"{path.stem}_{int(path.stat().st_mtime)}_v2.png"
+    dest = THUMB_DIR / f"{path.stem}_{stamp}_v2.png"
     if not dest.exists():
         dur = duration(path)
         ss = max(1.0, dur * 0.1) if dur else 1.0
