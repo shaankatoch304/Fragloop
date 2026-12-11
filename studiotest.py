@@ -3050,6 +3050,21 @@ def test_stale_thumbnail_parts_are_pruned(root):
     check(fresh.exists(), "an active thumbnail part was pruned")
 
 
+def test_size_text_boundaries(root):
+    check(studio.size_text(2**20 - 1) == "1 MB",
+          "a byte short of 1 MB should round up to 1 MB")
+    check(studio.size_text(2**20 - 512) == "1 MB",
+          "1 MB minus half a KB should round up to 1 MB")
+    check(studio.size_text(2**20 - 513) == "1023 KB",
+          "1023.5 KB should stay in KB")
+    check(studio.size_text(2**30 - 1) == "1.00 GB",
+          "a byte short of 1 GB should round up to 1 GB")
+    check(studio.size_text(2**30 - 2**19) == "1.00 GB",
+          "1 GB minus half a MB should round up to 1 GB")
+    check(studio.size_text(2**30 - 2**19 - 1) == "1023 MB",
+          "1023.5 MB should stay in MB")
+
+
 def test_thumbnail_missing_source(root):
     missing = root / "missing-thumb.png"
     check(_real_thumbnail(missing) is None,
@@ -3074,6 +3089,7 @@ def main():
              test_thumbnail_png_failure_not_cached,
              test_corrupt_thumbnail_cache_is_rebuilt,
              test_stale_thumbnail_parts_are_pruned,
+             test_size_text_boundaries,
              test_thumbnail_missing_source,
              test_corrupt_geometry_is_ignored,
              test_pending_context_menu, test_keyboard_open,
