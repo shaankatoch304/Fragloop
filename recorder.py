@@ -1365,8 +1365,9 @@ def _mux_buffer_segments(chosen, listfile, part):
         # Add that lag back or the audio plays early.
         end_time = parts[-1].stat().st_mtime + REPLAY_MTIME_LAG
         wav = _buffer_audio_tail(dur, end_time, cuts=cuts)
-        mic = _mic_tail(dur, end_time, cuts=cuts)
+        mic = None
         try:
+            mic = _mic_tail(dur, end_time, cuts=cuts)
             _concat_lines(parts, listfile, durations)
             cmd = [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
                    "-f", "concat", "-safe", "0", "-i", str(listfile)]
