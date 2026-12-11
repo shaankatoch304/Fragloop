@@ -46,7 +46,7 @@ BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 THUMB_W, THUMB_H = 148, 84
 STRIP_FRAMES = 12
 STRIP_WIDTH = 260
-APP_VERSION = "0.4.6"
+APP_VERSION = "0.4.7"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
@@ -1471,7 +1471,7 @@ class Settings(QDialog):
         col.setSpacing(2)
         name = QLabel("Fragloop")
         name.setObjectName("aboutName")
-        ver = QLabel(f"Version {APP_VERSION}")
+        ver = QLabel(f"{APP_VERSION} - By Shaan Katoch")
         ver.setObjectName("rowValue")
         col.addWidget(name)
         col.addWidget(ver)
@@ -3529,7 +3529,7 @@ class Studio(QMainWindow):
 
         foot = QHBoxLayout()
         foot.addStretch(1)
-        ver = QLabel(f"v{APP_VERSION}")
+        ver = QLabel(f"v{APP_VERSION} - By Shaan Katoch")
         ver.setObjectName("version")
         foot.addWidget(ver)
         outer.addLayout(foot)

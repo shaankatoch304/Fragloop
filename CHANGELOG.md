@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.7 - 2026-12-11
 
 - Replay muxing now declares each ffmpeg run's real duration, so a restart or
   bitrate change no longer leaves a gap that shifts later audio out of sync.
