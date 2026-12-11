@@ -860,8 +860,7 @@ def rounded(pixmap, radius=12):
 
 
 def clock(seconds):
-    seconds = round(seconds)
-    return f"{seconds // 60}:{seconds % 60:02d}"
+    return format_time(seconds, precise=False)
 
 
 def size_text(n):
