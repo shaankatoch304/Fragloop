@@ -824,6 +824,15 @@ def bitrate_estimate_text(mbps, replay_seconds):
             "Estimates use the target bitrate; simple scenes use less.")
 
 
+def opacity_percent(value, default=95):
+    """A saved panel opacity, kept inside the slider's range."""
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return default
+    return min(100, max(75, value))
+
+
 def mic_devices():
     """WASAPI input names for Preferences; empty if the audio stack fails."""
     try:
@@ -1367,7 +1376,7 @@ class Settings(QDialog):
         self.opacity.setRange(75, 100)
         self.opacity.setAccessibleName("Panel opacity")
         self.opacity.setAccessibleDescription("75 to 100 percent")
-        value = int(self.studio.settings.value("opacity", 95))
+        value = opacity_percent(self.studio.settings.value("opacity", 95))
         self.opacity.setValue(value)
         self.opacity_value.setText(f"{value}%")
         self.opacity.valueChanged.connect(self.on_opacity)
@@ -3451,7 +3460,7 @@ class Studio(QMainWindow):
         self.setCentralWidget(root)
         root.setMouseTracking(True)
         self.setMouseTracking(True)
-        root.set_alpha(self.settings.value("opacity", 95, int))
+        root.set_alpha(opacity_percent(self.settings.value("opacity", 95)))
         root.set_grain(self.settings.value("grain", True, bool))
         outer = QVBoxLayout(root)
         outer.setContentsMargins(24, 22, 24, 20)
