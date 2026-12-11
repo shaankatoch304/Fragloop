@@ -1972,11 +1972,17 @@ def test_trim(root):
           and seek.start == 10.0 and seek.end == 20.0,
           "seek bar state did not stick")
 
-    args = studio.trim_args(Path("in.mkv"), 10.0, 20.5, Path("out.mp4"))
+    args = studio.trim_args(Path("in.mkv"), 10.0, 20.5, Path("out.mp4"),
+                            "hevc", "hevc_nvenc", 70)
     check(args[args.index("-ss") + 1] == "10.000", f"start args {args!r}")
     check(args[args.index("-t") + 1] == "10.500", f"length args {args!r}")
-    check("-c" in args and args[args.index("-c") + 1] == "copy",
-          "trim re-encoded the clip")
+    # A stream copy can only start on a keyframe; VLC then shows the pre-roll.
+    check("copy" not in args,
+          "trim still stream-copies instead of cutting exactly")
+    check(args[args.index("-c:v") + 1] == "hevc_nvenc",
+          f"trim video encoder {args!r}")
+    check(args[args.index("-c:a") + 1] == "aac",
+          f"trim audio encoder {args!r}")
     check("hvc1" in args, "HEVC trim lost the QuickTime tag")
     check(args.index("-protocol_whitelist") < args.index("-i"),
           "trim did not restrict the input protocols before opening it")
@@ -1985,6 +1991,7 @@ def test_trim(root):
           "open-ended trim got a length")
 
     h264 = studio.trim_args(Path("in.mp4"), 0, 5, Path("out.mp4"), "h264")
+    check("libx264" in h264, "an h264 trim was not re-encoded as h264")
     check("hvc1" not in h264, "h264 clip tagged as HEVC")
 
     clip = root / "clip.mkv"
