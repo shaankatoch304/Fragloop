@@ -453,6 +453,36 @@ def test_image_caps(root):
         studio.MAX_IMAGE_BYTES = original
 
 
+def test_thumbnail_failure_not_cached(root):
+    media = root / "thumb-fail"
+    thumbs = root / "thumb-fail-cache"
+    media.mkdir()
+    clip = media / "broken.mp4"
+    clip.write_bytes(b"x")
+    calls = []
+
+    def bad_run(args):
+        calls.append(args)
+        Path(args[-1]).write_bytes(b"partial frame")
+        return SimpleNamespace(returncode=1)
+
+    original = (studio.THUMB_DIR, studio.duration, studio._run)
+    studio.THUMB_DIR = thumbs
+    studio.duration = lambda path: 10.0
+    studio._run = bad_run
+    try:
+        check(_real_thumbnail(clip) is None,
+              "a failed frame extraction was reported as a thumbnail")
+        check(_real_thumbnail(clip) is None,
+              "a failed frame extraction was reused from the cache")
+        check(len(calls) == 2,
+              f"a failed thumbnail was cached after {len(calls)} run(s)")
+        check(not list(thumbs.glob("*.png")),
+              "a failed frame left files in the thumbnail cache")
+    finally:
+        studio.THUMB_DIR, studio.duration, studio._run = original
+
+
 def test_concat_quoting(root):
     import recorder
     line = recorder._concat_line(Path("C:/x/it's/buf_1.mkv"))
@@ -2539,6 +2569,7 @@ def main():
              test_pending_rows, test_pending_finishes, test_library_sort,
              test_screenshot_parts_stay_hidden,
              test_stale_thumbnail_cache_is_pruned, test_image_caps,
+             test_thumbnail_failure_not_cached,
              test_pending_context_menu, test_keyboard_open,
              test_keyboard_delete, test_copy_path,
              test_quit_waits_for_save,
