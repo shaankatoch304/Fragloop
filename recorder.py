@@ -1867,6 +1867,14 @@ def _stop_locked():
     try:
         part.unlink(missing_ok=True)
         _final.unlink(missing_ok=True)
+        # The fallback keeps the video; the tail wavs would otherwise sit in
+        # the buffer folder until a prune hours later.
+        for tmp in (_wav, mic):
+            try:
+                if tmp:
+                    tmp.unlink(missing_ok=True)
+            except OSError:
+                pass  # still held by the audio thread; pruned later
         fallback = _final.with_suffix(".mkv")
         _video.rename(fallback)
     except OSError as e:
