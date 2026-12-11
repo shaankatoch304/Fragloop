@@ -453,6 +453,17 @@ def test_image_caps(root):
         studio.MAX_IMAGE_BYTES = original
 
 
+def test_corrupt_geometry_is_ignored(root):
+    from PySide6.QtCore import QByteArray
+    window = QWidget()
+    check(not studio.restore_geometry(window, "garbage"),
+          "a corrupt saved geometry was restored")
+    check(studio.restore_geometry(window, window.saveGeometry()),
+          "a valid saved geometry was rejected")
+    check(not studio.restore_geometry(window, QByteArray()),
+          "an empty saved geometry was accepted")
+
+
 def test_thumbnail_failure_not_cached(root):
     media = root / "thumb-fail"
     thumbs = root / "thumb-fail-cache"
@@ -2569,7 +2580,7 @@ def main():
              test_pending_rows, test_pending_finishes, test_library_sort,
              test_screenshot_parts_stay_hidden,
              test_stale_thumbnail_cache_is_pruned, test_image_caps,
-             test_thumbnail_failure_not_cached,
+             test_thumbnail_failure_not_cached, test_corrupt_geometry_is_ignored,
              test_pending_context_menu, test_keyboard_open,
              test_keyboard_delete, test_copy_path,
              test_quit_waits_for_save,
