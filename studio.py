@@ -652,7 +652,20 @@ def thumbnail(path):
                                       THUMB_H * 2).toRect())
             img = img.scaled(THUMB_W * 2, THUMB_H * 2,
                              Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-            if not img.save(str(dest)):
+            part = dest.with_name(dest.stem + ".part.png")
+            if not img.save(str(part)):
+                try:
+                    part.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                return None
+            try:
+                os.replace(part, dest)
+            except OSError:
+                try:
+                    part.unlink(missing_ok=True)
+                except OSError:
+                    pass
                 return None
         return dest if dest.exists() else None
     dest = THUMB_DIR / f"{path.stem}_{stamp}_v2.png"
