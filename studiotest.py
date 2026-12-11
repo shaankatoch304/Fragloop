@@ -1007,6 +1007,69 @@ def test_stop_keeps_video_when_rename_fails(root):
         recorder._audio_stop.set() if original[20] else recorder._audio_stop.clear()
 
 
+def test_mux_failure_cleans_audio_tails(root):
+    import recorder
+    video = root / "mux-raw.video.mkv"
+    video.write_bytes(b"raw video")
+    final = root / "mux-clip.mp4"
+    wav = root / "mux-clip.wav"
+    wav.write_bytes(b"wav tail")
+    mic = root / "tail_mux.wav"
+    mic.write_bytes(b"mic tail")
+    original = (recorder._proc, recorder._recording, recorder._wav,
+                recorder._audio_ok, recorder._audio_thread,
+                recorder._mic_manual, recorder._manual_segments,
+                recorder._manual_first, recorder._manual_video_keep,
+                recorder._manual_audio_keep, recorder._video, recorder._final,
+                recorder._video_started, recorder._audio_from_buffer,
+                recorder._mic_from_buffer, recorder._icon,
+                recorder._notify, recorder._log, recorder.subprocess.run,
+                recorder._probe_duration, recorder._manual_end_time,
+                recorder._mic_tail, recorder._audio_stop.is_set())
+    notices = []
+    recorder._proc = None
+    recorder._recording = True
+    recorder._wav = wav
+    recorder._audio_ok = True
+    recorder._audio_thread = None
+    recorder._mic_manual = False
+    recorder._manual_segments = None
+    recorder._manual_first = None
+    recorder._manual_video_keep = False
+    recorder._manual_audio_keep = False
+    recorder._video = video
+    recorder._final = final
+    recorder._video_started = 0.0
+    recorder._audio_from_buffer = False
+    recorder._mic_from_buffer = True
+    recorder._icon = None
+    recorder._notify = notices.append
+    recorder._log = lambda text: None
+    recorder._probe_duration = lambda path: 10.0
+    recorder._manual_end_time = lambda path, dur, started: time.time()
+    recorder._mic_tail = lambda dur, end, manual=True: mic
+    recorder.subprocess.run = lambda cmd, **kwargs: SimpleNamespace(
+        returncode=1)
+    try:
+        recorder._stop_locked()
+        check(not wav.exists(), "a failed mux left the loopback wav behind")
+        check(not mic.exists(), "a failed mux left the mic tail behind")
+        fallback = final.with_suffix(".mkv")
+        check(fallback.read_bytes() == b"raw video",
+              "a failed mux lost the recording")
+    finally:
+        (recorder._proc, recorder._recording, recorder._wav,
+         recorder._audio_ok, recorder._audio_thread,
+         recorder._mic_manual, recorder._manual_segments,
+         recorder._manual_first, recorder._manual_video_keep,
+         recorder._manual_audio_keep, recorder._video, recorder._final,
+         recorder._video_started, recorder._audio_from_buffer,
+         recorder._mic_from_buffer, recorder._icon, recorder._notify,
+         recorder._log, recorder.subprocess.run, recorder._probe_duration,
+         recorder._manual_end_time, recorder._mic_tail) = original[:22]
+        recorder._audio_stop.set() if original[22] else recorder._audio_stop.clear()
+
+
 def test_failed_start_stops_capture(root):
     import recorder
     original = (recorder._mic_loop, recorder._audio_loop, recorder._mic_setting,
@@ -2456,6 +2519,7 @@ def main():
              test_manual_clip_uses_buffer,
              test_manual_save_holds_the_save_lock,
              test_stop_keeps_video_when_rename_fails,
+             test_mux_failure_cleans_audio_tails,
              test_failed_start_stops_capture,
              test_buffer_failure_stops_audio,
              test_replay_off_starts_buffer,
