@@ -2927,6 +2927,40 @@ def test_uninstall(root):
           "uninstall deleted an unrelated file")
 
 
+def test_thumbnail_png_failure_not_cached(root):
+    media = root / "png-thumb-fail"
+    thumbs = root / "png-thumb-fail-cache"
+    media.mkdir()
+    thumbs.mkdir()
+    shot = media / "shot.png"
+    make_png(shot)
+
+    class FakeImage:
+        def size(self):
+            return studio.QSize(32, 18)
+
+        def copy(self, rect):
+            return self
+
+        def scaled(self, *args):
+            return self
+
+        def save(self, name):
+            Path(name).write_bytes(b"partial")
+            return False
+
+    original = (studio.THUMB_DIR, studio.load_image)
+    studio.THUMB_DIR = thumbs
+    studio.load_image = lambda path: FakeImage()
+    try:
+        check(_real_thumbnail(shot) is None,
+              "a failed PNG thumbnail save was reported as a thumbnail")
+    finally:
+        studio.THUMB_DIR, studio.load_image = original
+    check(not list(thumbs.glob("*.png")),
+          "a failed PNG thumbnail left files in the cache")
+
+
 def test_thumbnail_missing_source(root):
     missing = root / "missing-thumb.png"
     check(_real_thumbnail(missing) is None,
@@ -2948,6 +2982,7 @@ def main():
              test_screenshot_parts_stay_hidden,
              test_stale_thumbnail_cache_is_pruned, test_image_caps,
              test_thumbnail_failure_not_cached,
+             test_thumbnail_png_failure_not_cached,
              test_thumbnail_missing_source,
              test_corrupt_geometry_is_ignored,
              test_pending_context_menu, test_keyboard_open,
