@@ -719,8 +719,21 @@ def cached_thumbnail(path):
     return load_image(dest)
 
 
+def _cache_source_lives(stem, stamp):
+    """True while a capture still has the mtime the cache was built from."""
+    for folder in CAPTURE_DIRS:
+        for ext in (".mp4", ".mkv", ".png"):
+            source = folder / f"{stem}{ext}"
+            try:
+                if source.exists() and int(source.stat().st_mtime) == stamp:
+                    return True
+            except OSError:
+                pass
+    return False
+
+
 def prune_thumb_cache():
-    """Delete cached stills and strips whose source clip is gone."""
+    """Delete cached stills and strips whose source is gone or has changed."""
     try:
         cached = list(THUMB_DIR.iterdir())
     except OSError:
@@ -730,9 +743,7 @@ def prune_thumb_cache():
         stem, _, stamp = head.rpartition("_")
         if kind not in ("v2.png", "shot.png", "strip.png") or not stamp.isdigit():
             continue
-        if any((folder / f"{stem}{ext}").exists()
-               for folder in CAPTURE_DIRS
-               for ext in (".mp4", ".mkv", ".png")):
+        if _cache_source_lives(stem, int(stamp)):
             continue
         try:
             p.unlink()
