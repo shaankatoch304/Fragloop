@@ -614,8 +614,12 @@ def test_stale_thumbnail_cache_is_pruned(root):
     thumbs = root / "thumb-cache"
     media.mkdir()
     thumbs.mkdir()
-    (media / "live.mp4").write_bytes(b"x")
-    (media / "shot.png").write_bytes(b"x")
+    live = media / "live.mp4"
+    shot = media / "shot.png"
+    live.write_bytes(b"x")
+    shot.write_bytes(b"x")
+    os.utime(live, (123, 123))
+    os.utime(shot, (456, 456))
     keep = [thumbs / "live_123_v2.png",
             thumbs / "live_123_strip.png",
             thumbs / "shot_456_shot.png",
@@ -624,12 +628,15 @@ def test_stale_thumbnail_cache_is_pruned(root):
         path.write_bytes(b"x")
     orphan = thumbs / "deleted_789_v2.png"
     orphan.write_bytes(b"x")
+    stale = thumbs / "live_122_v2.png"
+    stale.write_bytes(b"x")
     original = (studio.THUMB_DIR, studio.CAPTURE_DIRS)
     studio.THUMB_DIR = thumbs
     studio.CAPTURE_DIRS = (media,)
     try:
         studio.prune_thumb_cache()
         check(not orphan.exists(), "thumbnail for a deleted clip was kept")
+        check(not stale.exists(), "thumbnail for an older clip version was kept")
         for path in keep:
             check(path.exists(), f"live thumbnail {path.name} was pruned")
     finally:
