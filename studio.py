@@ -438,6 +438,12 @@ def trim_clip(src, start, end, out):
                            creationflags=subprocess.CREATE_NO_WINDOW,
                            timeout=TRIM_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
+        # A killed ffmpeg can leave a partial file that blocks this name
+        # forever; remove it before reporting the failure.
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
         return None
     if r.returncode == 0 and part.exists() and part.stat().st_size > 0:
         try:
