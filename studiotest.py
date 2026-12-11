@@ -1007,6 +1007,90 @@ def test_stop_keeps_video_when_rename_fails(root):
         recorder._audio_stop.set() if original[20] else recorder._audio_stop.clear()
 
 
+def test_failed_start_stops_capture(root):
+    import recorder
+    original = (recorder._mic_loop, recorder._audio_loop, recorder._mic_setting,
+                recorder._encoder, recorder._capture_fps,
+                recorder._video_bitrate, recorder._has_room,
+                recorder.subprocess.Popen, recorder._notify, recorder._log,
+                recorder._recording, recorder._proc, recorder._mic_thread,
+                recorder._audio_thread, recorder._audio_from_buffer,
+                recorder._mic_from_buffer, recorder._mic_manual,
+                recorder._manual_audio_keep, recorder._manual_video_keep,
+                recorder._manual_segments, recorder._manual_first,
+                recorder._audio_ok, recorder._audio_stop.is_set(),
+                recorder._mic_stop.is_set(), recorder._icon, recorder._final,
+                recorder._video, recorder._wav)
+    started = []
+
+    def mic_loop():
+        recorder._mic_ready.set()
+        recorder._mic_stop.wait(3)
+
+    def audio_loop():
+        started.append(recorder._wav)
+        recorder._wav.write_bytes(b"captured")
+        recorder._audio_ready.set()
+        recorder._audio_stop.wait(3)
+
+    def no_popen(*args, **kwargs):
+        raise OSError("ffmpeg is missing")
+
+    recorder._mic_loop = mic_loop
+    recorder._audio_loop = audio_loop
+    recorder._mic_setting = lambda: "Test Mic"
+    recorder._encoder = lambda: "libx265"
+    recorder._capture_fps = lambda encoder: 60
+    recorder._video_bitrate = lambda: 80
+    recorder._has_room = lambda folder, need: True
+    recorder.subprocess.Popen = no_popen
+    recorder._notify = lambda text: None
+    recorder._log = lambda text: None
+    recorder._icon = None
+    recorder._recording = False
+    recorder._mic_thread = recorder._audio_thread = None
+    recorder._audio_from_buffer = recorder._mic_from_buffer = False
+    recorder._mic_manual = False
+    recorder._audio_stop.clear()
+    recorder._mic_stop.clear()
+    try:
+        try:
+            recorder._start()
+        except OSError:
+            pass  # the fix reports the failure instead of raising
+        check(recorder._audio_stop.is_set(),
+              "a failed start left loopback capture running")
+        check(recorder._mic_stop.is_set(),
+              "a failed start left the microphone running")
+        for thread in (recorder._audio_thread, recorder._mic_thread):
+            if thread is not None:
+                thread.join(2)
+        check(not recorder._recording,
+              "a failed start marked the recorder as recording")
+        for wav in started:
+            check(not wav.exists(), "a failed start left an orphan wav")
+    finally:
+        (recorder._mic_loop, recorder._audio_loop, recorder._mic_setting,
+         recorder._encoder, recorder._capture_fps, recorder._video_bitrate,
+         recorder._has_room, recorder.subprocess.Popen, recorder._notify,
+         recorder._log, recorder._recording, recorder._proc,
+         recorder._mic_thread, recorder._audio_thread,
+         recorder._audio_from_buffer, recorder._mic_from_buffer,
+         recorder._mic_manual, recorder._manual_audio_keep,
+         recorder._manual_video_keep, recorder._manual_segments,
+         recorder._manual_first, recorder._audio_ok) = original[:22]
+        recorder._icon, recorder._final, recorder._video, recorder._wav = \
+            original[24:28]
+        for event, was_set in ((recorder._audio_stop, original[22]),
+                               (recorder._mic_stop, original[23])):
+            event.set() if was_set else event.clear()
+        for wav in started:
+            try:
+                wav.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def test_buffer_failure_stops_audio(root):
     import recorder
     original = (recorder._log, recorder._notify, recorder._buffer_on,
@@ -2372,6 +2456,7 @@ def main():
              test_manual_clip_uses_buffer,
              test_manual_save_holds_the_save_lock,
              test_stop_keeps_video_when_rename_fails,
+             test_failed_start_stops_capture,
              test_buffer_failure_stops_audio,
              test_replay_off_starts_buffer,
              test_replay_off_during_recording,
