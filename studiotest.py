@@ -3030,6 +3030,26 @@ def test_corrupt_strip_cache_is_rebuilt(root):
         dest.unlink(missing_ok=True)
 
 
+def test_stale_thumbnail_parts_are_pruned(root):
+    thumbs = root / "thumb-parts"
+    thumbs.mkdir()
+    old = thumbs / "clip_123_v2.part.png"
+    old.write_bytes(b"x")
+    stamp = time.time() - studio.PART_MAX_AGE - 60
+    os.utime(old, (stamp, stamp))
+    fresh = thumbs / "shot_456_shot.part.png"
+    fresh.write_bytes(b"x")
+    os.utime(fresh, None)
+    original = studio.THUMB_DIR
+    studio.THUMB_DIR = thumbs
+    try:
+        studio.prune_thumb_cache()
+    finally:
+        studio.THUMB_DIR = original
+    check(not old.exists(), "a crashed thumbnail part was kept")
+    check(fresh.exists(), "an active thumbnail part was pruned")
+
+
 def test_thumbnail_missing_source(root):
     missing = root / "missing-thumb.png"
     check(_real_thumbnail(missing) is None,
@@ -3053,6 +3073,7 @@ def main():
              test_thumbnail_failure_not_cached,
              test_thumbnail_png_failure_not_cached,
              test_corrupt_thumbnail_cache_is_rebuilt,
+             test_stale_thumbnail_parts_are_pruned,
              test_thumbnail_missing_source,
              test_corrupt_geometry_is_ignored,
              test_pending_context_menu, test_keyboard_open,
