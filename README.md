@@ -75,6 +75,9 @@ cleanup.
 - **Drag to share** — drag a screenshot or clip from the library into WhatsApp,
   Mail, Explorer or any other app that accepts files; the original file is
   shared, not a copy.
+- **Multi-select delete** — tick items in the library, or use Select all, and
+  choose Delete selected to move them to the Recycle Bin together. A failed
+  item stays selected with a warning so you can retry.
 - **Filmora-style trimming and splitting** - right-click a clip and choose Trim
   for a dark filmstrip timeline that mirrors Filmora: a flat timecode ruler, a
   blue audio lane, white edge handles, an orange playhead, and undo / redo /
@@ -86,13 +89,14 @@ cleanup.
   drop it; Ctrl+Z undoes and Ctrl+Shift+Z redoes. Add clip (A) queues the
   current range, so one source can become several clips in a single session.
   Filmstrips are built in the background when clips appear, so the editor opens
-  ready. Every range is stream-copied, so nothing is re-encoded; cuts land on
-  the nearest keyframe.
+  ready. Each range is re-encoded at the source bitrate, so the cut starts
+  exactly on the chosen frame instead of the previous keyframe.
 - **Native window and tray** — a frameless, translucent clip library with
   thumbnails, clip count and total size, a preferences window for appearance,
   recording, clips and storage, and hotkeys that work while a game has focus.
   The library follows the capture folders automatically; press F5 to scan
-  again. Tab reaches a clip, Enter or Space opens it, and Delete removes it.
+  again. Tab reaches a clip, Enter or Space opens it, Delete removes the
+  focused clip, and the checkboxes delete several at once.
 - **MP4 (10-bit HEVC + AAC)** — roughly half the H.264 size at the same
   quality. Windows needs the free HEVC Video Extension (or VLC/MPC) to play it.
 

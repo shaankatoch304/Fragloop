@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.8 - 2026-12-11
+
+- The clip library now has a checkbox on every item. Tick the clips and
+  screenshots you no longer need, then choose Delete selected to move them to
+  the Recycle Bin together. Select all and Clear selection are one click, the
+  delete is still confirmed, and files that are open in another app stay
+  selected with a warning so you can retry.
+
 ## 0.4.7 - 2026-12-11
 
 - Replay muxing now declares each ffmpeg run's real duration, so a restart or

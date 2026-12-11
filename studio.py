@@ -47,7 +47,7 @@ BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 THUMB_W, THUMB_H = 148, 84
 STRIP_FRAMES = 12
 STRIP_WIDTH = 260
-APP_VERSION = "0.4.7"
+APP_VERSION = "0.4.8"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
@@ -127,6 +127,7 @@ QCheckBox::indicator {
     width: 16px; height: 16px; border: 1px solid #2b3342;
     border-radius: 5px; background: #14181f;
 }
+QCheckBox::indicator:hover { border-color: #59647a; }
 QCheckBox::indicator:checked { background: #000000; border-color: #6f7789; }
 QComboBox {
     color: #e6e9f0; background: #14181f; border: 1px solid #222835;
@@ -152,6 +153,20 @@ QPushButton#del {
     border-radius: 10px; padding: 0;
 }
 QPushButton#del:hover { background: #1c1216; border-color: #35202a; }
+QPushButton#barBtn {
+    color: #aab2c4; background: transparent; border: 1px solid transparent;
+    border-radius: 9px; padding: 4px 10px;
+    font-family: "Segoe UI"; font-size: 11px;
+}
+QPushButton#barBtn:hover {
+    background: #14181f; border-color: #222835; color: #eef1f6;
+}
+QPushButton#bulkDelete {
+    color: #ff8a95; background: #1c1216; border: 1px solid #35202a;
+    border-radius: 9px; padding: 4px 12px;
+    font-family: "Segoe UI"; font-size: 11px; font-weight: 600;
+}
+QPushButton#bulkDelete:hover { background: #2a151b; border-color: #4a2633; }
 QScrollArea { border: none; background: transparent; }
 QWidget#qt_scrollarea_viewport { background: transparent; }
 QScrollArea > QWidget > QWidget { background: transparent; }
@@ -906,8 +921,14 @@ def mic_devices():
             pass
 
 
-def recycle(path):
-    """Move to the Recycle Bin, or ask before permanently deleting it."""
+def recycle(paths):
+    """Move files to the Recycle Bin, or ask before permanently deleting."""
+    if isinstance(paths, (str, os.PathLike)):
+        paths = [paths]
+    else:
+        paths = list(paths)
+    if not paths:
+        return True
     class Op(ctypes.Structure):
         _fields_ = [("hwnd", ctypes.c_void_p),
                     ("wFunc", ctypes.c_uint),
@@ -918,7 +939,9 @@ def recycle(path):
                     ("nameMappings", ctypes.c_void_p),
                     ("progress", ctypes.c_wchar_p)]
 
-    keep = ctypes.create_unicode_buffer(str(path), len(str(path)) + 2)
+    # One SHFileOperation deletes the lot: a single permanent-delete warning
+    # instead of one per oversized clip.
+    keep = ctypes.create_unicode_buffer("\0".join(map(str, paths)) + "\0")
     op = Op()
     op.wFunc = 3                                    # FO_DELETE
     op.pFrom = ctypes.cast(keep, ctypes.c_wchar_p)  # double-NUL terminated
@@ -3064,12 +3087,14 @@ class TrimDialog(QDialog):
 class ClipRow(QWidget):
     open_failed = Signal(str)
 
-    def __init__(self, path, on_delete, confirm=None, trim_done=None):
+    def __init__(self, path, on_delete, confirm=None, trim_done=None,
+                 on_select=None, selected=False):
         super().__init__()
         self.path = path
         self._on_delete = on_delete
         self._confirm = confirm
         self._trim_done = trim_done
+        self._on_select = on_select
         self.open_failed.connect(self._open_failed)
         self.pending = ".part." in path.name
         self.shot = path.suffix.lower() == ".png"
@@ -3113,6 +3138,21 @@ class ClipRow(QWidget):
         lay.setContentsMargins(10, 10, 14, 10)
         lay.setSpacing(14)
         self._lay = lay
+
+        self.check = Check()
+        self.check.setFixedSize(18, 18)
+        self.check.setChecked(selected and not self.pending)
+        self.check.setCursor(Qt.PointingHandCursor)
+        self.check.setToolTip("Select for bulk delete")
+        self.check.setAccessibleDescription(
+            "Adds this item to the Delete selected action")
+        self.check.setAccessibleName(
+            ("Deselect " if self.check.isChecked() else "Select ") + stem)
+        self.check.toggled.connect(self._selection_changed)
+        if self.pending:
+            self.check.setEnabled(False)
+            self.check.setToolTip("Available when the save finishes")
+        lay.addWidget(self.check, 0, Qt.AlignVCenter)
 
         thumb = QLabel()
         thumb.setObjectName("clipThumb")
@@ -3299,6 +3339,13 @@ class ClipRow(QWidget):
         if lift != self._lift:
             self._lift = lift
             self._lay.setContentsMargins(10, 10 - lift, 14, 10 + lift)
+
+    def _selection_changed(self, on):
+        self.check.setAccessibleName(
+            ("Deselect " if on else "Select ") +
+            self.path.stem.removesuffix(".part"))
+        if self._on_select is not None:
+            self._on_select(self.path, on)
 
     def _delete(self):
         if self.pending:
@@ -3493,6 +3540,7 @@ class Studio(QMainWindow):
         self._fit_on_screen(self._virtual_area())
         self._remember_windowed()
         self._seen = None
+        self._selected = set()
         self._window_styled = False
         self.settings_dialog = None
         self.settings_shortcut = QShortcut(QKeySequence("Ctrl+,"), self)
@@ -3553,9 +3601,27 @@ class Studio(QMainWindow):
         divider.setFixedHeight(1)
         outer.addWidget(divider)
 
+        bar = QHBoxLayout()
+        bar.setSpacing(6)
         self.count = QLabel()
         self.count.setObjectName("count")
-        outer.addWidget(self.count)
+        bar.addWidget(self.count)
+        bar.addStretch(1)
+        self.select_all = QPushButton("Select all")
+        self.select_all.setObjectName("barBtn")
+        self.select_all.setCursor(Qt.PointingHandCursor)
+        self.select_all.setToolTip("Select every item in the library")
+        self.select_all.setAccessibleName("Select all items")
+        self.select_all.clicked.connect(self.toggle_select_all)
+        bar.addWidget(self.select_all)
+        self.bulk_delete = QPushButton("Delete selected")
+        self.bulk_delete.setObjectName("bulkDelete")
+        self.bulk_delete.setCursor(Qt.PointingHandCursor)
+        self.bulk_delete.setToolTip("Move the selected items to the Recycle Bin")
+        self.bulk_delete.setAccessibleName("Delete selected items")
+        self.bulk_delete.clicked.connect(self.delete_selected)
+        bar.addWidget(self.bulk_delete)
+        outer.addLayout(bar)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -3812,15 +3878,90 @@ class Studio(QMainWindow):
                 pass
         self.refresh()
 
+    def _row_selected(self, path, on):
+        key = str(path)
+        if on:
+            self._selected.add(key)
+        else:
+            self._selected.discard(key)
+        self._update_selection_ui()
+
+    def toggle_select_all(self):
+        rows = []
+        for i in range(self.list.count()):
+            row = self.list.itemAt(i).widget()
+            if isinstance(row, ClipRow) and not row.pending:
+                rows.append(row)
+        if not rows:
+            return
+        turn_on = not all(row.check.isChecked() for row in rows)
+        for row in rows:
+            row.check.setChecked(turn_on)
+
+    def _update_selection_ui(self):
+        rows = []
+        for i in range(self.list.count()):
+            row = self.list.itemAt(i).widget()
+            if isinstance(row, ClipRow):
+                rows.append(row)
+        n = len(self._selected)
+        self.bulk_delete.setText(f"Delete selected ({n})")
+        self.bulk_delete.setVisible(n > 0)
+        live = [row for row in rows if not row.pending]
+        self.select_all.setVisible(bool(rows))
+        self.select_all.setText(
+            "Clear selection"
+            if live and all(row.check.isChecked() for row in live)
+            else "Select all")
+
+    def delete_selected(self):
+        paths = [Path(p) for p in self._selected
+                 if Path(p).exists() and ".part." not in Path(p).name]
+        if not paths:
+            self._selected.clear()
+            self._update_selection_ui()
+            self.refresh()
+            return
+        if not self.confirm_delete(paths):
+            return
+        if not recycle(paths):
+            left = [p for p in paths if p.exists()]
+            if left:
+                names = "\n".join(p.name for p in left[:8])
+                if len(left) > 8:
+                    names += f"\n… and {len(left) - 8} more"
+                box = QMessageBox(
+                    QMessageBox.Warning, "Could not delete",
+                    f"{names}\n\nThey may be open in another app. Close them "
+                    "and try again.", QMessageBox.Ok, self)
+                box.setTextFormat(Qt.PlainText)
+                self._selected = {str(p) for p in left}
+                box.exec()
+                self._update_selection_ui()
+                self.refresh()
+                return
+        self._selected.difference_update(str(p) for p in paths)
+        self.refresh()
+
     def confirm_delete(self, path):
+        paths = (list(path) if isinstance(path, (list, tuple, set))
+                 else [path])
         if not self.settings.value("confirm_delete", True, bool):
             return True
         box = QMessageBox(self)
-        box.setWindowTitle("Delete clip")
-        box.setText(f"Move {path.name} to the Recycle Bin?")
+        one = len(paths) == 1
+        box.setWindowTitle("Delete clip" if one else "Delete clips")
+        box.setText(f"Move {paths[0].name} to the Recycle Bin?" if one
+                    else f"Move {len(paths)} items to the Recycle Bin?")
         box.setTextFormat(Qt.PlainText)
+        if not one:
+            names = "\n".join(p.name for p in paths[:8])
+            if len(paths) > 8:
+                names += f"\n… and {len(paths) - 8} more"
+            box.setInformativeText(names)
         box.setIcon(QMessageBox.Question)
-        yes = box.addButton("Delete", QMessageBox.YesRole)
+        yes = box.addButton("Delete" if one else f"Delete {len(paths)}",
+                            QMessageBox.YesRole)
         cancel = box.addButton("Cancel", QMessageBox.RejectRole)
         box.setDefaultButton(cancel)
         box.setEscapeButton(cancel)
@@ -3957,6 +4098,8 @@ class Studio(QMainWindow):
         if key == self._seen:
             return
         self._seen = key
+        self._selected.intersection_update(
+            str(p) for p in files if ".part." not in p.name)
 
         while self.list.count() > 1:
             item = self.list.takeAt(0)
@@ -3965,7 +4108,8 @@ class Studio(QMainWindow):
         for path in files:
             try:
                 row = ClipRow(path, self.refresh, self.confirm_delete,
-                              self.trim_done)
+                              self.trim_done, self._row_selected,
+                              str(path) in self._selected)
             except OSError:
                 continue  # deleted between the scan and the row build
             self.list.insertWidget(self.list.count() - 1, row)
@@ -3982,6 +4126,7 @@ class Studio(QMainWindow):
                                f"  ·  {size_text(total)}")
         else:
             self.count.setText("")
+        self._update_selection_ui()
 
     def closeEvent(self, event):
         if self.settings_dialog is not None:

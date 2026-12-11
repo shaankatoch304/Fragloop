@@ -726,6 +726,213 @@ def test_keyboard_delete(root):
     app.processEvents()
 
 
+def test_row_selection(root):
+    folder = root / "selection"
+    folder.mkdir()
+    path = folder / "pick.mp4"
+    path.write_bytes(b"x")
+    seen = []
+    row = studio.ClipRow(path, lambda: None,
+                         on_select=lambda p, on: seen.append((p, on)),
+                         selected=True)
+    row.resize(700, studio.THUMB_H + 20)
+    row.show()
+    app.processEvents()
+    check(row.check.isChecked(), "a preselected row lost its checkbox")
+    check(row.check.accessibleName() == "Deselect pick",
+          f"selection name {row.check.accessibleName()!r}")
+    row.check.setChecked(False)
+    app.processEvents()
+    check(seen == [(path, False)], f"deselect callback {seen!r}")
+    check(row.check.accessibleName() == "Select pick",
+          f"selection name {row.check.accessibleName()!r}")
+    row.check.setChecked(True)
+    app.processEvents()
+    check(seen[-1] == (path, True), f"select callback {seen!r}")
+    check(row.check.accessibleName() == "Deselect pick",
+          f"selection name {row.check.accessibleName()!r}")
+    row.close()
+    row.deleteLater()
+    app.processEvents()
+
+
+def test_bulk_delete_selected(root):
+    folder = root / "bulk"
+    folder.mkdir()
+    paths = [folder / "a.mp4", folder / "b.mp4"]
+    for path in paths:
+        path.write_bytes(b"x")
+    calls = []
+
+    class Settings:
+        @staticmethod
+        def value(key, default=None, type=None):
+            return False
+
+    class Fake:
+        _selected = {str(path) for path in paths}
+        settings = Settings()
+
+        def confirm_delete(self, items):
+            calls.append(("confirm", list(items)))
+            return True
+
+        def refresh(self):
+            calls.append(("refresh",))
+
+    def fake_recycle(items):
+        calls.append(("recycle", list(items)))
+        return True
+
+    original = studio.recycle
+    studio.recycle = fake_recycle
+    fake = Fake()
+    try:
+        studio.Studio.delete_selected(fake)
+    finally:
+        studio.recycle = original
+    check(calls[0] == ("confirm", paths),
+          f"bulk confirm asked about {calls[0]!r}")
+    check(calls[1] == ("recycle", paths),
+          f"bulk recycle got {calls[1]!r}")
+    check(calls[-1] == ("refresh",), f"bulk delete did not refresh: {calls!r}")
+    check(not fake._selected,
+          f"bulk delete left {fake._selected!r} selected")
+
+
+def test_bulk_delete_reports_partial_failure(root):
+    folder = root / "bulk-partial"
+    folder.mkdir()
+    gone = folder / "gone.mp4"
+    busy = folder / "busy.mp4"
+    for path in (gone, busy):
+        path.write_bytes(b"x")
+    seen = {}
+
+    class Box:
+        Warning = studio.QMessageBox.Warning
+        Ok = studio.QMessageBox.Ok
+
+        def __init__(self, icon, title, text, buttons, parent=None):
+            seen["title"] = title
+            seen["text"] = text
+
+        def setTextFormat(self, fmt):
+            pass
+
+        def exec(self):
+            pass
+
+    class Settings:
+        @staticmethod
+        def value(key, default=None, type=None):
+            return False
+
+    class Fake:
+        _selected = {str(gone), str(busy)}
+        settings = Settings()
+
+        def confirm_delete(self, items):
+            return True
+
+        def _update_selection_ui(self):
+            pass
+
+        def refresh(self):
+            pass
+
+    def fake_recycle(items):
+        gone.unlink()
+        return False
+
+    original_recycle = studio.recycle
+    original_box = studio.QMessageBox
+    studio.recycle = fake_recycle
+    studio.QMessageBox = Box
+    fake = Fake()
+    try:
+        studio.Studio.delete_selected(fake)
+    finally:
+        studio.recycle = original_recycle
+        studio.QMessageBox = original_box
+    check(seen.get("title") == "Could not delete",
+          f"partial failure title {seen.get('title')!r}")
+    check("busy.mp4" in seen.get("text", ""),
+          f"partial failure did not name the busy clip: {seen.get('text')!r}")
+    check("gone.mp4" not in seen.get("text", ""),
+          f"partial failure named a deleted clip: {seen.get('text')!r}")
+    check(fake._selected == {str(busy)},
+          f"partial failure kept {fake._selected!r} selected")
+
+
+def test_bulk_delete_confirmation(root):
+    paths = [root / "a.mp4", root / "b.mp4"]
+    seen = {"buttons": []}
+
+    class Box:
+        Question = studio.QMessageBox.Question
+        YesRole = studio.QMessageBox.YesRole
+        RejectRole = studio.QMessageBox.RejectRole
+
+        def __init__(self, parent=None):
+            pass
+
+        def setWindowTitle(self, text):
+            seen["title"] = text
+
+        def setText(self, text):
+            seen["text"] = text
+
+        def setTextFormat(self, fmt):
+            pass
+
+        def setInformativeText(self, text):
+            seen["info"] = text
+
+        def setIcon(self, icon):
+            pass
+
+        def addButton(self, text, role):
+            seen["buttons"].append(text)
+            return text
+
+        def setDefaultButton(self, button):
+            seen["default"] = button
+
+        def setEscapeButton(self, button):
+            seen["escape"] = button
+
+        def exec(self):
+            pass
+
+        def clickedButton(self):
+            return seen["buttons"][0]
+
+    class Settings:
+        @staticmethod
+        def value(key, default=None, type=None):
+            return True
+
+    class Fake:
+        settings = Settings()
+
+    original = studio.QMessageBox
+    studio.QMessageBox = Box
+    try:
+        accepted = studio.Studio.confirm_delete(Fake(), paths)
+    finally:
+        studio.QMessageBox = original
+    check(accepted, "bulk confirmation did not accept Delete")
+    check(seen.get("title") == "Delete clips",
+          f"bulk confirmation title {seen.get('title')!r}")
+    check(seen.get("text") == "Move 2 items to the Recycle Bin?",
+          f"bulk confirmation text {seen.get('text')!r}")
+    check("a.mp4" in seen.get("info", "") and "b.mp4" in seen.get("info", ""),
+          f"bulk confirmation list {seen.get('info')!r}")
+    check(seen.get("default") == "Cancel" and seen.get("escape") == "Cancel",
+          "bulk confirmation made Delete the default key")
+
+
 def test_copy_path(root):
     path = root / "copy me.mp4"
     path.write_bytes(b"x")
@@ -2735,6 +2942,9 @@ def main():
              test_thumbnail_failure_not_cached, test_corrupt_geometry_is_ignored,
              test_pending_context_menu, test_keyboard_open,
              test_keyboard_delete, test_copy_path,
+             test_row_selection, test_bulk_delete_selected,
+             test_bulk_delete_reports_partial_failure,
+             test_bulk_delete_confirmation,
              test_quit_waits_for_save,
              test_open_log, test_folder_menu_action,
              test_prune_cleans_stale_temp_files,
