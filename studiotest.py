@@ -1810,6 +1810,27 @@ def test_trim(root):
         studio.extract_frame = original_frame
 
 
+def test_trim_failure_cleans_part(root):
+    src = root / "trim-source.mp4"
+    src.write_bytes(b"x")
+    out = root / "trim-source_trim.mp4"
+    part = out.with_name(out.stem + ".part.mp4")
+    part.write_bytes(b"partial")
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired("ffmpeg", 1)
+
+    original = studio.subprocess.run
+    studio.subprocess.run = timeout
+    try:
+        check(studio.trim_clip(src, 0.0, 1.0, out) is None,
+              "a timed-out trim reported success")
+    finally:
+        studio.subprocess.run = original
+    check(not part.exists(), "a timed-out trim left its part file behind")
+    check(not out.exists(), "a timed-out trim published a clip")
+
+
 def test_strip_cache(root):
     folder = root / "strip"
     folder.mkdir()
@@ -2334,7 +2355,7 @@ def main():
              test_missing_clip_mtime,
              test_concat_quoting, test_explorer_select_args,
              test_frame_size_caps, test_pillow_security_floor,
-             test_trim,
+             test_trim, test_trim_failure_cleans_part,
              test_strip_cache,
              test_video_args, test_encoder_fallback, test_capture_fps,
              test_keyframe_args,
