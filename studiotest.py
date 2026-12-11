@@ -2999,6 +2999,30 @@ def test_corrupt_thumbnail_cache_is_rebuilt(root):
         studio.THUMB_DIR, studio.duration, studio._run = original
 
 
+def test_corrupt_strip_cache_is_rebuilt(root):
+    folder = root / "bad-strip"
+    folder.mkdir()
+    clip = folder / "bad.mp4"
+    clip.write_bytes(b"x")
+    dest = studio.strip_cache_path(clip)
+    check(dest is not None, "no strip cache path")
+    dest.write_bytes(b"not an image")
+
+    original = (studio.duration, studio.video_size, studio.extract_frame)
+    studio.duration = lambda path: 10.0
+    studio.video_size = lambda path: (1920, 1080)
+    studio.extract_frame = lambda path, seconds, width: QImage(
+        width, 90, QImage.Format_RGB32)
+    try:
+        studio.StripCache().request(clip)
+        check(wait_for(lambda: len(studio.load_strip(clip))
+                       == studio.STRIP_FRAMES, timeout=2.0),
+              "a corrupt filmstrip cache was not rebuilt")
+    finally:
+        studio.duration, studio.video_size, studio.extract_frame = original
+        dest.unlink(missing_ok=True)
+
+
 def test_thumbnail_missing_source(root):
     missing = root / "missing-thumb.png"
     check(_real_thumbnail(missing) is None,
@@ -3057,7 +3081,7 @@ def main():
              test_concat_quoting, test_explorer_select_args,
              test_frame_size_caps, test_pillow_security_floor,
              test_trim, test_trim_failure_cleans_part,
-             test_strip_cache,
+             test_strip_cache, test_corrupt_strip_cache_is_rebuilt,
              test_video_args, test_encoder_fallback, test_capture_fps,
              test_keyframe_args,
              test_closed_segments, test_segment_durations,
