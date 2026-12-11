@@ -3975,8 +3975,10 @@ class Studio(QMainWindow):
             else "Select all")
 
     def delete_selected(self):
-        paths = [Path(p) for p in self._selected
-                 if Path(p).exists() and ".part." not in Path(p).name]
+        paths = sorted(
+            (Path(p) for p in self._selected
+             if Path(p).exists() and ".part." not in Path(p).name),
+            key=str)
         if not paths:
             self._selected.clear()
             self._update_selection_ui()
