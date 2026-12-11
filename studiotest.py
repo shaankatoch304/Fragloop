@@ -1797,6 +1797,25 @@ def test_folder_open_failure_is_reported(root):
           f"folder failure not reported: {seen!r}")
 
 
+def test_replay_text_helpers(root):
+    check(studio.minute_bytes(80) == 601_440_000,
+          f"minute estimate {studio.minute_bytes(80)!r}")
+    check(studio.replay_length_text(60) == "1 minute",
+          "one minute is not singular")
+    check(studio.replay_length_text(90) == "1 min 30 s",
+          "a part minute is not shown")
+    check(studio.replay_length_text(120) == "2 minutes",
+          "two minutes is not plural")
+    check(studio.replay_length_text(0) == "0 minutes",
+          "an empty replay length is not shown")
+    check(studio.replay_label(60) == "1 min",
+          f"minute label {studio.replay_label(60)!r}")
+    check(studio.replay_label(90) == "1:30",
+          f"90 s label {studio.replay_label(90)!r}")
+    check(studio.replay_label(120) == "2 min",
+          f"two minute label {studio.replay_label(120)!r}")
+
+
 def test_bitrate_estimate(root):
     text = studio.bitrate_estimate_text(80, 300)
     check("~574 MB per minute" in text, f"80 Mbps estimate {text!r}")
@@ -3174,6 +3193,7 @@ def main():
              test_recording_room_check,
              test_recording_path_avoids_collisions,
              test_log_rotation, test_zero_size_text,
+             test_replay_text_helpers,
              test_folder_open_failure_is_reported,
              test_bitrate_estimate, test_bitrate_debounce,
              test_preferences_escape, test_clip_date,
