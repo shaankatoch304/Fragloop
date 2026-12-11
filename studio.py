@@ -587,7 +587,7 @@ def build_strip(path, duration_fn=None, size_fn=None):
     dest = strip_cache_path(path)
     if dest is None:
         return None
-    if dest.exists():
+    if _image_cache_ok(dest):
         return dest
     total = (duration_fn or duration)(path)
     width, height = (size_fn or video_size)(path)
@@ -635,8 +635,8 @@ def load_image(path):
     return None if img.isNull() else img
 
 
-def _thumbnail_cache_ok(dest):
-    """A cached thumbnail is reusable only while it still decodes."""
+def _image_cache_ok(dest):
+    """A cached image is reusable only while it still decodes."""
     if not dest.exists():
         return False
     if load_image(dest) is not None:
@@ -657,7 +657,7 @@ def thumbnail(path):
     THUMB_DIR.mkdir(parents=True, exist_ok=True)
     if path.suffix.lower() == ".png":
         dest = THUMB_DIR / f"{path.stem}_{stamp}_shot.png"
-        if not _thumbnail_cache_ok(dest):
+        if not _image_cache_ok(dest):
             img = load_image(path)
             if img is None:
                 return None
@@ -682,7 +682,7 @@ def thumbnail(path):
                 return None
         return dest if dest.exists() else None
     dest = THUMB_DIR / f"{path.stem}_{stamp}_v2.png"
-    if not _thumbnail_cache_ok(dest):
+    if not _image_cache_ok(dest):
         dur = duration(path)
         ss = max(1.0, dur * 0.1) if dur else 1.0
         part = dest.with_name(dest.stem + ".part.png")
@@ -796,7 +796,7 @@ class StripCache:
 
     def request(self, path):
         dest = strip_cache_path(path)
-        if dest is None or dest.exists():
+        if dest is None or _image_cache_ok(dest):
             return
         key = str(path)
         with self._lock:
