@@ -16,6 +16,7 @@ import threading
 import time
 from pathlib import Path
 
+import recorder
 from PySide6.QtCore import (QByteArray, QEasingCurve, QEvent,
                             QFileSystemWatcher, QMimeData, QObject, QPointF,
                             QRect, QRectF, QSettings, QSize, Signal, Qt,
@@ -50,7 +51,7 @@ APP_VERSION = "0.4.7"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
-TRIM_TIMEOUT = 600          # a stream copy must always finish or fail
+TRIM_TIMEOUT = 600          # a re-encode must always finish or fail
 MAX_IMAGE_BYTES = 128 * 2**20
 MAX_IMAGE_PIXELS = 40_000_000
 MAX_FRAME_H = 2160          # a crafted aspect ratio must not allocate a giant frame
@@ -404,39 +405,67 @@ def trim_path(path):
     return out
 
 
-def trim_args(src, start, end, out, codec="hevc"):
-    """Stream-copy `src[start:end]`; copying keeps the original quality."""
+def trim_args(src, start, end, out, codec="hevc", encoder="libx265", mbps=80):
+    """Re-encode `src[start:end]` so the cut lands on the chosen frame.
+
+    A stream copy can only start on a keyframe and hides the pre-roll behind
+    an edit list; players that ignore it (VLC) show up to two seconds before
+    the in point.
+    """
     args = [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
             "-ss", f"{start:.3f}", *INPUT_PROTOCOLS, "-i", str(src)]
     if end is not None:
         args += ["-t", f"{end - start:.3f}"]
-    args += ["-map", "0:v:0", "-map", "0:a?", "-c", "copy"]
-    if codec == "hevc":
+    args += ["-map", "0:v:0", "-map", "0:a?"]
+    if codec == "h264":
+        args += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "18",
+                 "-pix_fmt", "yuv420p"]
+    else:
+        args += recorder._encoder_args(mbps, encoder)
         args += ["-tag:v", "hvc1"]  # the tag QuickTime needs
-    args += ["-fps_mode", "passthrough", str(out)]
+    # Copying the audio would keep its own edit-list pre-roll and desync it
+    # from the fresh video; one AAC pass at 192k is inaudible.
+    args += ["-c:a", "aac", "-b:a", "192k", "-ac", "2",
+             "-fps_mode", "passthrough", str(out)]
     return args
 
 
-# shortcut: a saved clip is one contiguous stream-copied range; excising a
-# middle section into a single joined file is not offered yet.
+# shortcut: a saved clip is one contiguous trimmed range; excising a middle
+# section into a single joined file is not offered yet.
 def trim_clip(src, start, end, out):
-    """Save the range as `out` without re-encoding; None when it failed."""
+    """Save the range as `out`; None when it failed."""
     if not math.isfinite(start) or start < 0:
         return None
     if end is not None and (not math.isfinite(end) or end <= start):
         return None
     part = out.with_name(out.stem + ".part.mp4")
     try:
-        codec = _run([str(FFPROBE), "-v", "error", "-select_streams", "v:0",
-                      "-show_entries", "stream=codec_name", "-of", "csv=p=0",
-                      *INPUT_PROTOCOLS, str(src)]).stdout.strip()
+        info = _run([str(FFPROBE), "-v", "error", "-select_streams", "v:0",
+                     "-show_entries", "stream=codec_name,bit_rate",
+                     "-of", "default=noprint_wrappers=1",
+                     *INPUT_PROTOCOLS, str(src)]).stdout
     except Exception:
-        codec = ""
+        info = ""
+    codec = ""
+    mbps = None
+    for line in info.splitlines():
+        key, _, value = line.partition("=")
+        if key == "codec_name":
+            codec = value.strip()
+        elif key == "bit_rate":
+            try:
+                mbps = round(int(value) / 1_000_000)
+            except ValueError:
+                pass
+    mbps = max(BITRATE_MIN,
+               min(BITRATE_MAX, mbps or recorder._video_bitrate()))
     try:
-        r = subprocess.run(trim_args(src, start, end, part, codec),
-                           check=False,
-                           creationflags=subprocess.CREATE_NO_WINDOW,
-                           timeout=TRIM_TIMEOUT)
+        r = subprocess.run(
+            trim_args(src, start, end, part, codec,
+                      recorder._encoder(), mbps),
+            check=False,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            timeout=TRIM_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
         # A killed ffmpeg can leave a partial file that blocks this name
         # forever; remove it before reporting the failure.

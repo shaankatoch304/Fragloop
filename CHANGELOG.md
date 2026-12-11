@@ -23,6 +23,11 @@
   clip is kept as `.mkv` instead of being lost.
 - Replays whose name had to take a collision suffix (`_replay_2.mp4`) are now
   tagged as replays in the library.
+- Trims now start exactly on the chosen frame. The old stream copy could only
+  begin on a keyframe and hid the pre-roll behind an edit list, which some
+  players (VLC) ignored, showing up to two seconds before the in point. The
+  selected range is re-encoded at the source bitrate so video and audio stay
+  in sync everywhere.
 
 ## 0.4.6 - 2026-12-09
 
