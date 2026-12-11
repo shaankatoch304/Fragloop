@@ -3871,8 +3871,10 @@ class Studio(QMainWindow):
         found = []
         paths = []
         for folder in CAPTURE_DIRS:
-            if folder.is_dir():
+            try:
                 paths.extend(folder.iterdir())
+            except OSError:
+                continue  # the folder was deleted between the check and read
         for p in paths:
             if not p.is_file():
                 continue
