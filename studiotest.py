@@ -1194,6 +1194,38 @@ def test_mux_failure_cleans_audio_tails(root):
         recorder._audio_stop.set() if original[22] else recorder._audio_stop.clear()
 
 
+def test_screenshot_recreates_shot_folder(root):
+    import recorder
+    shots = root / "missing-screenshots"
+    original = (recorder.SHOT_DIR, recorder.subprocess.run,
+                recorder._notify, recorder._log)
+    notices = []
+
+    def fake_run(cmd, **kwargs):
+        dest = Path(cmd[-1])
+        if not dest.parent.is_dir():
+            return SimpleNamespace(returncode=1)
+        dest.write_bytes(b"png")
+        return SimpleNamespace(returncode=0)
+
+    recorder.SHOT_DIR = shots
+    recorder.subprocess.run = fake_run
+    recorder._notify = notices.append
+    recorder._log = lambda text: None
+    try:
+        recorder._take_screenshot()
+        check(shots.is_dir(),
+              "a missing Screenshots folder was not recreated")
+        check(any(p.suffix == ".png" and ".part." not in p.name
+                  for p in shots.iterdir()),
+              "a screenshot was not saved into the new folder")
+        check(any(text.startswith("Screenshot saved") for text in notices),
+              f"no saved notice: {notices!r}")
+    finally:
+        (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+         recorder._log) = original
+
+
 def test_start_recreates_record_folder(root):
     import recorder
     recordings = root / "missing-recordings"
@@ -2713,6 +2745,7 @@ def main():
              test_replay_off_during_recording,
              test_screenshot_cleanup_failure,
              test_screenshot_runs_one_at_a_time,
+             test_screenshot_recreates_shot_folder,
              test_recording_room_check,
              test_recording_path_avoids_collisions,
              test_log_rotation, test_zero_size_text,
