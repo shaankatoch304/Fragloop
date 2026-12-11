@@ -1650,10 +1650,25 @@ def _start():
         "-fps_mode", "cfr",
         "-f", "matroska", str(_video),
     ]
-    _proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
-                             stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL,
-                             creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        _proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                                 stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL,
+                                 creationflags=subprocess.CREATE_NO_WINDOW)
+    except OSError as e:
+        # The capture threads are already running; stop the ones this start
+        # owned so they do not record into a clip that never opened.
+        if not _audio_from_buffer:
+            _audio_stop.set()
+        if _mic_manual:
+            _mic_stop.set()
+        try:
+            _wav.unlink(missing_ok=True)
+        except OSError:
+            pass
+        _log(f"recording did not start: {e}")
+        _notify("Recording could not start")
+        return
     _video_started = time.time()
     _log(f"recording started: {_final.name} at {fps} fps, {mbps} Mbps, "
          f"{encoder}")
