@@ -1731,9 +1731,22 @@ def _save_buffer_recording():
     try:
         dur = _mux_buffer_segments(chosen, listfile, part)
         if dur:
-            os.replace(part, _final)
-            _log(f"recording saved: {_final.name} ({dur:.0f}s)")
-            _notify(f"Saved {_final.name}")
+            try:
+                os.replace(part, _final)
+            except OSError as e:
+                # A player or scanner holding the target must not lose the
+                # finished clip; keep it as the .mkv fallback.
+                _log(f"recording rename failed: {e!r}")
+                if _concat_only(chosen, listfile,
+                                _final.with_suffix(".mkv")):
+                    _log(f"recording kept as {_final.stem}.mkv")
+                    _notify("Saved as .mkv (rename failed)")
+                else:
+                    _log("recording save failed: rename failed")
+                    _notify("Recording save failed - see recorder.log")
+            else:
+                _log(f"recording saved: {_final.name} ({dur:.0f}s)")
+                _notify(f"Saved {_final.name}")
         elif _concat_only(chosen, listfile, _final.with_suffix(".mkv")):
             # Keep an hour of video even when the audio mux fails.
             _log(f"recording mux failed; kept {_final.stem}.mkv")
