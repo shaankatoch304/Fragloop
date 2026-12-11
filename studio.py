@@ -2922,9 +2922,9 @@ class TrimDialog(QDialog):
                 f"The {kept} part is kept; click the dimmed {other} part to "
                 "keep that instead, or press Delete to drop it.")
         self.hint.setToolTip(
-            "Cuts land on the nearest keyframe (up to 2 s); video and audio "
-            "are copied unchanged. Add clip queues the current range; Trim "
-            "saves every queued clip. Ctrl+wheel zooms the timeline.")
+            "Cuts are re-encoded so they land on the chosen frame. Add clip "
+            "queues the current range; Trim saves every queued clip. "
+            "Ctrl+wheel zooms the timeline.")
         self.seek.set_range(start, end)
         self._update_clock()
         self._refresh_batch()
@@ -3916,7 +3916,7 @@ class Studio(QMainWindow):
             text = f"Saved {len(paths)} clips"
         box = QMessageBox(icon, title, text, QMessageBox.Ok, self)
         box.setTextFormat(Qt.PlainText)
-        info = "Video and audio were copied unchanged."
+        info = "Video and audio were re-encoded for a frame-accurate cut."
         if len(paths) > 1:
             info += "\n\n" + "\n".join(p.name for p in paths[:8])
             if len(paths) > 8:
