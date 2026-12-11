@@ -2748,6 +2748,30 @@ def test_audio_cut_ranges(root):
           "restart audio at the start of a chunk was not cut")
 
 
+def test_record_audio_cut(root):
+    import recorder
+    first = root / "aud_1.pcm"
+    second = root / "aud_2.pcm"
+    original = recorder._buffer_cuts
+    recorder._buffer_cuts = []
+    try:
+        recorder._record_audio_cut({}, {"aud": (first, 4096)})
+        check(recorder._buffer_cuts == [(first, 0, first, 4096)],
+              f"first chunk cut {recorder._buffer_cuts!r}")
+        recorder._buffer_cuts = []
+        recorder._record_audio_cut({"aud": (first, 4096)},
+                                   {"aud": (first, 4096)})
+        check(recorder._buffer_cuts == [],
+              "an empty restart gap was recorded as a cut")
+        recorder._buffer_cuts = []
+        recorder._record_audio_cut({"aud": (first, 4096)},
+                                   {"aud": (second, 2048)})
+        check(recorder._buffer_cuts == [(first, 4096, second, 2048)],
+              f"rotated file cut {recorder._buffer_cuts!r}")
+    finally:
+        recorder._buffer_cuts = original
+
+
 def test_pcm_tail_cuts(root):
     import recorder
     original = recorder.BUFFER_DIR
@@ -3206,6 +3230,7 @@ def main():
              test_keyframe_args,
              test_closed_segments, test_segment_durations,
              test_audio_args, test_pcm_tail, test_audio_cut_ranges,
+             test_record_audio_cut,
              test_pcm_tail_cuts, test_pcm_tail_long_cut,
              test_mic_tail_ignores_the_previous_session,
              test_recycle_flags,
