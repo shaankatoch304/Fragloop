@@ -1194,6 +1194,65 @@ def test_mux_failure_cleans_audio_tails(root):
         recorder._audio_stop.set() if original[22] else recorder._audio_stop.clear()
 
 
+def test_start_recreates_record_folder(root):
+    import recorder
+    recordings = root / "missing-recordings"
+    original = (recorder.RECORD_DIR, recorder._audio_loop, recorder._mic_setting,
+                recorder._encoder, recorder._capture_fps,
+                recorder._video_bitrate, recorder._has_room,
+                recorder.subprocess.Popen, recorder._notify, recorder._log,
+                recorder._icon, recorder._recording, recorder._proc,
+                recorder._audio_from_buffer, recorder._mic_from_buffer,
+                recorder._mic_manual, recorder._manual_audio_keep,
+                recorder._manual_video_keep, recorder._manual_segments,
+                recorder._manual_first, recorder._audio_ok, recorder._final,
+                recorder._wav, recorder._video, recorder._audio_stop.is_set(),
+                recorder._mic_stop.is_set(), recorder._audio_ready.is_set())
+
+    def audio_stub():
+        recorder._audio_ready.set()
+        recorder._audio_stop.wait(3)
+
+    def no_popen(*args, **kwargs):
+        raise OSError("ffmpeg is missing")
+
+    recorder.RECORD_DIR = recordings
+    recorder._audio_loop = audio_stub
+    recorder._mic_setting = lambda: None
+    recorder._encoder = lambda: "libx265"
+    recorder._capture_fps = lambda encoder: 60
+    recorder._video_bitrate = lambda: 80
+    recorder._has_room = lambda folder, need: True
+    recorder.subprocess.Popen = no_popen
+    recorder._notify = lambda text: None
+    recorder._log = lambda text: None
+    recorder._icon = None
+    recorder._recording = False
+    recorder._proc = None
+    recorder._audio_from_buffer = recorder._mic_from_buffer = False
+    recorder._mic_manual = False
+    recorder._audio_stop.clear()
+    recorder._mic_stop.clear()
+    try:
+        recorder._start()
+        check(recordings.is_dir(),
+              "a missing Recordings folder was not recreated")
+    finally:
+        (recorder.RECORD_DIR, recorder._audio_loop, recorder._mic_setting,
+         recorder._encoder, recorder._capture_fps, recorder._video_bitrate,
+         recorder._has_room, recorder.subprocess.Popen, recorder._notify,
+         recorder._log, recorder._icon, recorder._recording, recorder._proc,
+         recorder._audio_from_buffer, recorder._mic_from_buffer,
+         recorder._mic_manual, recorder._manual_audio_keep,
+         recorder._manual_video_keep, recorder._manual_segments,
+         recorder._manual_first, recorder._audio_ok, recorder._final,
+         recorder._wav, recorder._video) = original[:24]
+        for event, was_set in ((recorder._audio_stop, original[24]),
+                               (recorder._mic_stop, original[25]),
+                               (recorder._audio_ready, original[26])):
+            event.set() if was_set else event.clear()
+
+
 def test_failed_start_stops_capture(root):
     import recorder
     original = (recorder._mic_loop, recorder._audio_loop, recorder._mic_setting,
@@ -2645,6 +2704,7 @@ def main():
              test_manual_save_holds_the_save_lock,
              test_stop_keeps_video_when_rename_fails,
              test_buffer_save_keeps_clip_when_rename_fails,
+             test_start_recreates_record_folder,
              test_mux_mic_failure_cleans_audio,
              test_mux_failure_cleans_audio_tails,
              test_failed_start_stops_capture,
