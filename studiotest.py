@@ -3050,6 +3050,15 @@ def test_stale_thumbnail_parts_are_pruned(root):
     check(fresh.exists(), "an active thumbnail part was pruned")
 
 
+def test_clock_text(root):
+    check(studio.clock(-1) == "0:00",
+          "a negative clock value should clamp to zero")
+    check(studio.clock(0) == "0:00", "zero seconds should read 0:00")
+    check(studio.clock(65) == "1:05", "clock miscounted a minute")
+    check(studio.clock(3661) == "1:01:01",
+          "a clip over an hour should show an hour field")
+
+
 def test_size_text_boundaries(root):
     check(studio.size_text(2**20 - 1) == "1 MB",
           "a byte short of 1 MB should round up to 1 MB")
@@ -3089,6 +3098,7 @@ def main():
              test_thumbnail_png_failure_not_cached,
              test_corrupt_thumbnail_cache_is_rebuilt,
              test_stale_thumbnail_parts_are_pruned,
+             test_clock_text,
              test_size_text_boundaries,
              test_thumbnail_missing_source,
              test_corrupt_geometry_is_ignored,
