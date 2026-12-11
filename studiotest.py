@@ -2927,6 +2927,14 @@ def test_uninstall(root):
           "uninstall deleted an unrelated file")
 
 
+def test_thumbnail_missing_source(root):
+    missing = root / "missing-thumb.png"
+    check(_real_thumbnail(missing) is None,
+          "a missing screenshot produced a thumbnail")
+    check(_real_thumbnail(missing.with_suffix(".mp4")) is None,
+          "a missing clip produced a thumbnail")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -2939,7 +2947,9 @@ def main():
              test_pending_rows, test_pending_finishes, test_library_sort,
              test_screenshot_parts_stay_hidden,
              test_stale_thumbnail_cache_is_pruned, test_image_caps,
-             test_thumbnail_failure_not_cached, test_corrupt_geometry_is_ignored,
+             test_thumbnail_failure_not_cached,
+             test_thumbnail_missing_source,
+             test_corrupt_geometry_is_ignored,
              test_pending_context_menu, test_keyboard_open,
              test_keyboard_delete, test_copy_path,
              test_row_selection, test_bulk_delete_selected,
