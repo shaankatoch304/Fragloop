@@ -1007,6 +1007,35 @@ def test_stop_keeps_video_when_rename_fails(root):
         recorder._audio_stop.set() if original[20] else recorder._audio_stop.clear()
 
 
+def test_mux_mic_failure_cleans_audio(root):
+    import recorder
+    seg = root / "buf_mic_mux.mkv"
+    seg.write_bytes(b"segment")
+    part = root / "mic-mux.part.mp4"
+    wav = root / "mic-mux.wav"
+    wav.write_bytes(b"wav")
+    original = (recorder._buffer_audio_tail, recorder._mic_tail,
+                recorder._segment_durations)
+
+    def mic_fail(*args, **kwargs):
+        raise OSError("mic pcm is gone")
+
+    recorder._buffer_audio_tail = lambda dur, end, manual=False, cuts=(): wav
+    recorder._mic_tail = mic_fail
+    recorder._segment_durations = lambda parts: [2.0]
+    try:
+        try:
+            recorder._mux_buffer_segments([seg], root / "mic-mux.txt", part)
+        except OSError:
+            pass
+        else:
+            raise AssertionError("a mic failure did not stop the mux")
+        check(not wav.exists(), "a mic failure leaked the loopback wav")
+    finally:
+        (recorder._buffer_audio_tail, recorder._mic_tail,
+         recorder._segment_durations) = original
+
+
 def test_mux_failure_cleans_audio_tails(root):
     import recorder
     video = root / "mux-raw.video.mkv"
@@ -2519,6 +2548,7 @@ def main():
              test_manual_clip_uses_buffer,
              test_manual_save_holds_the_save_lock,
              test_stop_keeps_video_when_rename_fails,
+             test_mux_mic_failure_cleans_audio,
              test_mux_failure_cleans_audio_tails,
              test_failed_start_stops_capture,
              test_buffer_failure_stops_audio,
