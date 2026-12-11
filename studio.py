@@ -611,14 +611,23 @@ def thumbnail(path):
     if not dest.exists():
         dur = duration(path)
         ss = max(1.0, dur * 0.1) if dur else 1.0
+        part = dest.with_name(dest.stem + ".part.png")
         try:
-            _run([str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
-                  "-ss", f"{ss:.2f}", *INPUT_PROTOCOLS, "-i", str(path),
-                  "-frames:v", "1",
-                  "-vf", (f"scale={THUMB_W * 2}:{MAX_FRAME_H}:"
-                          "force_original_aspect_ratio=decrease"),
-                  str(dest)])
+            r = _run([str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
+                      "-ss", f"{ss:.2f}", *INPUT_PROTOCOLS, "-i", str(path),
+                      "-frames:v", "1",
+                      "-vf", (f"scale={THUMB_W * 2}:{MAX_FRAME_H}:"
+                              "force_original_aspect_ratio=decrease"),
+                      str(part)])
+            if r.returncode != 0:
+                raise OSError(f"ffmpeg exited {r.returncode}")
+            os.replace(part, dest)
         except (OSError, subprocess.TimeoutExpired):
+            # Never cache a partial frame: it would be reused for this clip.
+            try:
+                part.unlink(missing_ok=True)
+            except OSError:
+                pass
             return None
     return dest if dest.exists() else None
 
