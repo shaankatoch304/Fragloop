@@ -1048,6 +1048,60 @@ def test_stop_keeps_video_when_rename_fails(root):
         recorder._audio_stop.set() if original[20] else recorder._audio_stop.clear()
 
 
+def test_buffer_save_keeps_clip_when_rename_fails(root):
+    import recorder
+    seg = root / "buf-save.mkv"
+    seg.write_bytes(b"segment")
+    extra = root / "buf-save2.mkv"
+    extra.write_bytes(b"segment")
+    final = root / "save-clip.mp4"
+    state = {"calls": 0}
+
+    def closed():
+        state["calls"] += 1
+        return [seg] if state["calls"] == 1 else [seg, extra]
+
+    def mux(chosen, listfile, part):
+        part.write_bytes(b"muxed")
+        return 10.0
+
+    def concat(chosen, listfile, out):
+        out.write_bytes(b"muxed")
+        return True
+
+    original = (recorder._closed_segments, recorder._mux_buffer_segments,
+                recorder._concat_only, recorder.os, recorder._log,
+                recorder._notify, recorder._final, recorder._manual_segments,
+                recorder._manual_first)
+    recorder._closed_segments = closed
+    recorder._mux_buffer_segments = mux
+    recorder._concat_only = concat
+    recorder.os = SimpleNamespace(
+        replace=lambda src, dst: (_ for _ in ()).throw(OSError("locked")))
+    notices, logs = [], []
+    recorder._log = logs.append
+    recorder._notify = notices.append
+    recorder._final = final
+    recorder._manual_segments = set()
+    recorder._manual_first = None
+    try:
+        try:
+            recorder._save_buffer_recording()
+        except OSError:
+            pass  # a failed rename must be handled, not raised
+        fallback = final.with_suffix(".mkv")
+        check(fallback.read_bytes() == b"muxed",
+              "a failed rename lost the finished clip")
+        check(not final.exists(), "a broken clip was published anyway")
+        check(any(".mkv" in text for text in notices),
+              f"no fallback notice: {notices!r}")
+    finally:
+        (recorder._closed_segments, recorder._mux_buffer_segments,
+         recorder._concat_only, recorder.os, recorder._log,
+         recorder._notify, recorder._final, recorder._manual_segments,
+         recorder._manual_first) = original
+
+
 def test_mux_mic_failure_cleans_audio(root):
     import recorder
     seg = root / "buf_mic_mux.mkv"
@@ -2590,6 +2644,7 @@ def main():
              test_manual_clip_uses_buffer,
              test_manual_save_holds_the_save_lock,
              test_stop_keeps_video_when_rename_fails,
+             test_buffer_save_keeps_clip_when_rename_fails,
              test_mux_mic_failure_cleans_audio,
              test_mux_failure_cleans_audio_tails,
              test_failed_start_stops_capture,
