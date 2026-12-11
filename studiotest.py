@@ -1165,6 +1165,24 @@ def test_manual_clip_uses_buffer(root):
          recorder._manual_audio_keep) = original
 
 
+def test_clip_segments_edges(root):
+    import recorder
+    first = root / "buf_2.mkv"
+    later = root / "buf_3.mkv"
+    first.write_bytes(b"x")
+    later.write_bytes(b"x")
+    check(recorder._clip_segments([first, later], set(), None)
+          == [first, later],
+          "a clip dropped segments when no pre-roll was known")
+    check(recorder._clip_segments([first, later], {first}, first)
+          == [first, later],
+          "a pre-roll segment already in the list was duplicated")
+    missing = root / "buf_9.mkv"
+    check(recorder._clip_segments([first, later], set(), missing)
+          == [first, later],
+          "a vanished pre-roll segment was added to the clip")
+
+
 def test_manual_save_holds_the_save_lock(root):
     import recorder
     original = (recorder._proc, recorder._recording, recorder._audio_thread,
@@ -3200,7 +3218,7 @@ def main():
              test_open_log, test_folder_menu_action,
              test_prune_cleans_stale_temp_files,
              test_manual_audio_anchor, test_manual_audio_keep,
-             test_manual_clip_uses_buffer,
+             test_manual_clip_uses_buffer, test_clip_segments_edges,
              test_manual_save_holds_the_save_lock,
              test_stop_keeps_video_when_rename_fails,
              test_buffer_save_keeps_clip_when_rename_fails,
