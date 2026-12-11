@@ -842,6 +842,14 @@ def opacity_percent(value, default=95):
     return min(100, max(75, value))
 
 
+def restore_geometry(window, value):
+    """Restore saved geometry; a corrupt INI value is not a geometry."""
+    try:
+        return window.restoreGeometry(value)
+    except TypeError:
+        return False
+
+
 def mic_devices():
     """WASAPI input names for Preferences; empty if the audio stack fails."""
     try:
@@ -3443,8 +3451,8 @@ class Studio(QMainWindow):
         except (TypeError, ValueError):
             self.replay_seconds = 300
         if (not self.settings.value("remember_geometry", True, bool)
-                or not self.restoreGeometry(
-                    self.settings.value("geometry", QByteArray()))):
+                or not restore_geometry(
+                    self, self.settings.value("geometry", QByteArray()))):
             self.setGeometry(self._default_geometry())
         else:
             self._last_windowed = self.normalGeometry()
