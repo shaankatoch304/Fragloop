@@ -2961,6 +2961,44 @@ def test_thumbnail_png_failure_not_cached(root):
           "a failed PNG thumbnail left files in the cache")
 
 
+def test_corrupt_thumbnail_cache_is_rebuilt(root):
+    media = root / "corrupt-thumb"
+    thumbs = root / "corrupt-thumb-cache"
+    media.mkdir()
+    thumbs.mkdir()
+    shot = media / "shot.png"
+    make_png(shot)
+    shot_stamp = int(shot.stat().st_mtime)
+    bad_shot = thumbs / f"shot_{shot_stamp}_shot.png"
+    bad_shot.write_bytes(b"not an image")
+    clip = media / "clip.mp4"
+    clip.write_bytes(b"x")
+    clip_stamp = int(clip.stat().st_mtime)
+    bad_clip = thumbs / f"clip_{clip_stamp}_v2.png"
+    bad_clip.write_bytes(b"not an image")
+
+    def good_run(args):
+        check(QImage(16, 9, QImage.Format_RGB32).save(args[-1]),
+              "could not write the rebuilt frame")
+        return SimpleNamespace(returncode=0)
+
+    original = (studio.THUMB_DIR, studio.duration, studio._run)
+    studio.THUMB_DIR = thumbs
+    studio.duration = lambda path: 10.0
+    studio._run = good_run
+    try:
+        check(_real_thumbnail(shot) == bad_shot,
+              "a corrupt screenshot cache was not rebuilt")
+        check(studio.load_image(bad_shot) is not None,
+              "the rebuilt screenshot cache is unreadable")
+        check(_real_thumbnail(clip) == bad_clip,
+              "a corrupt clip cache was not rebuilt")
+        check(studio.load_image(bad_clip) is not None,
+              "the rebuilt clip cache is unreadable")
+    finally:
+        studio.THUMB_DIR, studio.duration, studio._run = original
+
+
 def test_thumbnail_missing_source(root):
     missing = root / "missing-thumb.png"
     check(_real_thumbnail(missing) is None,
@@ -2983,6 +3021,7 @@ def main():
              test_stale_thumbnail_cache_is_pruned, test_image_caps,
              test_thumbnail_failure_not_cached,
              test_thumbnail_png_failure_not_cached,
+             test_corrupt_thumbnail_cache_is_rebuilt,
              test_thumbnail_missing_source,
              test_corrupt_geometry_is_ignored,
              test_pending_context_menu, test_keyboard_open,
