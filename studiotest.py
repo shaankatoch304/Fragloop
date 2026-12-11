@@ -390,6 +390,27 @@ def test_library_scans_capture_folders(root):
           f"folders not scanned together: {[p.name for p in files]!r}")
 
 
+def test_library_folder_vanishes(root):
+    class Gone:
+        def is_dir(self):
+            return True
+
+        def iterdir(self):
+            raise FileNotFoundError("folder deleted during refresh")
+
+    class Settings:
+        def value(self, key, default=None, type=None):
+            return default
+
+    original = studio.CAPTURE_DIRS
+    studio.CAPTURE_DIRS = (Gone(),)
+    try:
+        files = studio.Studio.clips(SimpleNamespace(settings=Settings()))
+    finally:
+        studio.CAPTURE_DIRS = original
+    check(files == [], f"a vanished capture folder produced {files!r}")
+
+
 def test_filename_is_plain_text(root):
     path = root / "a & b.mp4"
     path.write_bytes(b"")
@@ -2338,7 +2359,7 @@ def main():
              test_open_does_not_block, test_failed_open_reports_on_ui_thread,
              test_delete_failure_is_reported,
              test_library_filter, test_library_scans_capture_folders,
-             test_filename_is_plain_text,
+             test_library_folder_vanishes, test_filename_is_plain_text,
              test_pending_rows, test_pending_finishes, test_library_sort,
              test_screenshot_parts_stay_hidden,
              test_stale_thumbnail_cache_is_pruned, test_image_caps,
