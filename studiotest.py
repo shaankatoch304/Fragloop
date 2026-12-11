@@ -2224,6 +2224,9 @@ def test_trim(root):
     studio.extract_frame = lambda path, seconds, width: None
     try:
         dialog = studio.TrimDialog(clip, 120.0)
+        hint = dialog.hint.toolTip()
+        check("re-encoded" in hint and "keyframe" not in hint,
+              f"trim hint still describes a stream copy: {hint!r}")
         dialog.timeline.set_range(60.0, 30.0)
         dialog.accept()
         check(dialog.result() != studio.QDialog.Accepted,
