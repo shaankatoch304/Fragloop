@@ -739,6 +739,13 @@ def prune_thumb_cache():
     except OSError:
         return
     for p in cached:
+        if p.name.endswith(".part.png"):
+            try:
+                if time.time() - p.stat().st_mtime > PART_MAX_AGE:
+                    p.unlink()
+            except OSError:
+                pass
+            continue
         head, _, kind = p.name.rpartition("_")
         stem, _, stamp = head.rpartition("_")
         if kind not in ("v2.png", "shot.png", "strip.png") or not stamp.isdigit():
