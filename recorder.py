@@ -1503,6 +1503,9 @@ def _take_screenshot():
         return
     try:
         stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        # A cleanup tool can remove the folder while the engine runs; ffmpeg
+        # would then fail with nowhere to write.
+        SHOT_DIR.mkdir(parents=True, exist_ok=True)
         out = SHOT_DIR / f"{stamp}_screenshot.png"
         tmp = out.with_name(out.stem + ".part.png")
         n = 2
