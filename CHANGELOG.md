@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Thumbnail and filmstrip caches now rebuild after a failed or corrupt save and
+  clean up leftover partial files. Same-named captures in different folders no
+  longer share a cache entry, and a clip that vanished between listing and
+  loading no longer throws while its thumbnail is built.
+- File sizes just below a unit boundary now round up to the next unit instead
+  of showing "1024 KB" or "1024 MB".
+- The clip row clock clamps negative positions and shows an hour field for
+  clips longer than an hour.
+- The trim dialog no longer says cuts land on a keyframe and are copied
+  unchanged; it now says they are re-encoded for a frame-accurate cut.
+
 ## 0.4.8 - 2026-12-11
 
 - The clip library now has a checkbox on every item. Tick the clips and
