@@ -4,6 +4,7 @@ Shows what the recorder saved in Videos\\Fragloop, plus older clips left in
 Videos\\Captures. Double-click a clip to play it.
 """
 import ctypes
+import hashlib
 import math
 import os
 import queue
@@ -558,13 +559,18 @@ def extract_frames(path, times, width):
     return results
 
 
+def _cache_prefix(path):
+    """A stable per-file cache name; the tag keeps same-named captures apart."""
+    tag = hashlib.sha1(os.path.normcase(str(path.resolve())).encode("utf-8"))
+    return f"{path.stem}_{int(path.stat().st_mtime)}_{tag.hexdigest()[:8]}"
+
+
 def strip_cache_path(path):
     """Where the cached filmstrip lives for this file version."""
     try:
-        stamp = int(path.stat().st_mtime)
+        return THUMB_DIR / f"{_cache_prefix(path)}_strip.png"
     except OSError:
         return None
-    return THUMB_DIR / f"{path.stem}_{stamp}_strip.png"
 
 
 def load_strip(path):
@@ -651,13 +657,14 @@ def _image_cache_ok(dest):
 def thumbnail(path):
     """A frame 10% in, cached next to the app data."""
     try:
-        stamp = int(path.stat().st_mtime)
+        prefix = _cache_prefix(path)
     except OSError:
         return None
     THUMB_DIR.mkdir(parents=True, exist_ok=True)
-    if path.suffix.lower() == ".png":
-        dest = THUMB_DIR / f"{path.stem}_{stamp}_shot.png"
-        if not _image_cache_ok(dest):
+    shot = path.suffix.lower() == ".png"
+    dest = THUMB_DIR / f"{prefix}{'_shot.png' if shot else '_v2.png'}"
+    if not _image_cache_ok(dest):
+        if shot:
             img = load_image(path)
             if img is None:
                 return None
@@ -680,64 +687,69 @@ def thumbnail(path):
                 except OSError:
                     pass
                 return None
-        return dest if dest.exists() else None
-    dest = THUMB_DIR / f"{path.stem}_{stamp}_v2.png"
-    if not _image_cache_ok(dest):
-        dur = duration(path)
-        ss = max(1.0, dur * 0.1) if dur else 1.0
-        part = dest.with_name(dest.stem + ".part.png")
-        try:
-            r = _run([str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
-                      "-ss", f"{ss:.2f}", *INPUT_PROTOCOLS, "-i", str(path),
-                      "-frames:v", "1",
-                      "-vf", (f"scale={THUMB_W * 2}:{MAX_FRAME_H}:"
-                              "force_original_aspect_ratio=decrease"),
-                      str(part)])
-            if r.returncode != 0:
-                raise OSError(f"ffmpeg exited {r.returncode}")
-            os.replace(part, dest)
-        except (OSError, subprocess.TimeoutExpired):
-            # Never cache a partial frame: it would be reused for this clip.
+        else:
+            dur = duration(path)
+            ss = max(1.0, dur * 0.1) if dur else 1.0
+            part = dest.with_name(dest.stem + ".part.png")
             try:
-                part.unlink(missing_ok=True)
-            except OSError:
-                pass
-            return None
+                r = _run([str(FFMPEG), "-hide_banner", "-loglevel", "error",
+                          "-y", "-ss", f"{ss:.2f}", *INPUT_PROTOCOLS,
+                          "-i", str(path), "-frames:v", "1",
+                          "-vf", (f"scale={THUMB_W * 2}:{MAX_FRAME_H}:"
+                                  "force_original_aspect_ratio=decrease"),
+                          str(part)])
+                if r.returncode != 0:
+                    raise OSError(f"ffmpeg exited {r.returncode}")
+                os.replace(part, dest)
+            except (OSError, subprocess.TimeoutExpired):
+                # Never cache a partial frame: it would be reused for this clip.
+                try:
+                    part.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                return None
     return dest if dest.exists() else None
 
 
 def cached_thumbnail(path):
     """The library thumbnail if it is already cached; never runs ffmpeg."""
     try:
-        stamp = int(path.stat().st_mtime)
+        prefix = _cache_prefix(path)
     except OSError:
         return None
     suffix = "_shot.png" if path.suffix.lower() == ".png" else "_v2.png"
-    dest = THUMB_DIR / f"{path.stem}_{stamp}{suffix}"
+    dest = THUMB_DIR / f"{prefix}{suffix}"
     if not dest.exists():
         return None
     return load_image(dest)
 
 
-def _cache_source_lives(stem, stamp):
-    """True while a capture still has the mtime the cache was built from."""
-    for folder in CAPTURE_DIRS:
-        for ext in (".mp4", ".mkv", ".png"):
-            source = folder / f"{stem}{ext}"
-            try:
-                if source.exists() and int(source.stat().st_mtime) == stamp:
-                    return True
-            except OSError:
-                pass
-    return False
+def _cache_names(path):
+    """Every cache name this source version can produce."""
+    try:
+        prefix = _cache_prefix(path)
+    except OSError:
+        return ()
+    return tuple(f"{prefix}{suffix}"
+                 for suffix in ("_shot.png", "_v2.png", "_strip.png"))
 
 
 def prune_thumb_cache():
     """Delete cached stills and strips whose source is gone or has changed."""
+    live = set()
+    for folder in CAPTURE_DIRS:
+        try:
+            sources = list(folder.iterdir())
+        except OSError:
+            continue
+        for source in sources:
+            if source.suffix.lower() in (".mp4", ".mkv", ".png"):
+                live.update(_cache_names(source))
     try:
         cached = list(THUMB_DIR.iterdir())
     except OSError:
         return
+    suffixes = ("_shot.png", "_v2.png", "_strip.png")
     for p in cached:
         if p.name.endswith(".part.png"):
             try:
@@ -746,16 +758,11 @@ def prune_thumb_cache():
             except OSError:
                 pass
             continue
-        head, _, kind = p.name.rpartition("_")
-        stem, _, stamp = head.rpartition("_")
-        if kind not in ("v2.png", "shot.png", "strip.png") or not stamp.isdigit():
-            continue
-        if _cache_source_lives(stem, int(stamp)):
-            continue
-        try:
-            p.unlink()
-        except OSError:
-            pass
+        if p.name.endswith(suffixes) and p.name not in live:
+            try:
+                p.unlink()
+            except OSError:
+                pass
 
 
 class ThumbnailLoader(QObject):

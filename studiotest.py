@@ -486,8 +486,9 @@ def test_thumbnail_failure_not_cached(root):
               "a failed frame extraction was reported as a thumbnail")
         check(_real_thumbnail(clip) is None,
               "a failed frame extraction was reused from the cache")
-        check(len(calls) == 2,
-              f"a failed thumbnail was cached after {len(calls)} run(s)")
+        ours = [a for a in calls if str(clip) in a]
+        check(len(ours) == 2,
+              f"a failed thumbnail was cached after {len(ours)} run(s)")
         check(not list(thumbs.glob("*.png")),
               "a failed frame left files in the thumbnail cache")
     finally:
@@ -620,15 +621,17 @@ def test_stale_thumbnail_cache_is_pruned(root):
     shot.write_bytes(b"x")
     os.utime(live, (123, 123))
     os.utime(shot, (456, 456))
-    keep = [thumbs / "live_123_v2.png",
-            thumbs / "live_123_strip.png",
-            thumbs / "shot_456_shot.png",
+    live_prefix = studio._cache_prefix(live)
+    shot_prefix = studio._cache_prefix(shot)
+    keep = [thumbs / f"{live_prefix}_v2.png",
+            thumbs / f"{live_prefix}_strip.png",
+            thumbs / f"{shot_prefix}_shot.png",
             thumbs / "notes.png"]
     for path in keep:
         path.write_bytes(b"x")
     orphan = thumbs / "deleted_789_v2.png"
     orphan.write_bytes(b"x")
-    stale = thumbs / "live_122_v2.png"
+    stale = thumbs / f"{live.stem}_122_v2.png"
     stale.write_bytes(b"x")
     original = (studio.THUMB_DIR, studio.CAPTURE_DIRS)
     studio.THUMB_DIR = thumbs
@@ -2978,13 +2981,11 @@ def test_corrupt_thumbnail_cache_is_rebuilt(root):
     thumbs.mkdir()
     shot = media / "shot.png"
     make_png(shot)
-    shot_stamp = int(shot.stat().st_mtime)
-    bad_shot = thumbs / f"shot_{shot_stamp}_shot.png"
+    bad_shot = thumbs / f"{studio._cache_prefix(shot)}_shot.png"
     bad_shot.write_bytes(b"not an image")
     clip = media / "clip.mp4"
     clip.write_bytes(b"x")
-    clip_stamp = int(clip.stat().st_mtime)
-    bad_clip = thumbs / f"clip_{clip_stamp}_v2.png"
+    bad_clip = thumbs / f"{studio._cache_prefix(clip)}_v2.png"
     bad_clip.write_bytes(b"not an image")
 
     def good_run(args):
