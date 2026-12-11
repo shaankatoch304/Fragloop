@@ -3053,6 +3053,47 @@ def test_stale_thumbnail_parts_are_pruned(root):
     check(fresh.exists(), "an active thumbnail part was pruned")
 
 
+def test_same_stem_clips_keep_separate_cache(root):
+    first = root / "first"
+    second = root / "second"
+    first.mkdir()
+    second.mkdir()
+    a = first / "clip.png"
+    b = second / "clip.png"
+    make_png(a)
+    image = QImage(32, 18, QImage.Format_RGB32)
+    image.fill(0xaa2222)
+    check(image.save(str(b)), f"could not write {b}")
+    os.utime(a, (500, 500))
+    os.utime(b, (500, 500))
+    thumbs = root / "same-stem-cache"
+    thumbs.mkdir()
+    original = studio.THUMB_DIR
+    studio.THUMB_DIR = thumbs
+    try:
+        thumb_a = _real_thumbnail(a)
+        thumb_b = _real_thumbnail(b)
+        check(thumb_a and thumb_b and thumb_a != thumb_b,
+              "same-named screenshots in different folders shared a thumbnail")
+        check(studio.load_image(thumb_a) is not None
+              and studio.load_image(thumb_b) is not None,
+              "a same-stem thumbnail is unreadable")
+        check(studio.cached_thumbnail(a) is not None
+              and studio.cached_thumbnail(b) is not None,
+              "a same-stem thumbnail was not found in the cache")
+
+        clip_a = first / "take.mp4"
+        clip_b = second / "take.mp4"
+        clip_a.write_bytes(b"x")
+        clip_b.write_bytes(b"x")
+        os.utime(clip_a, (600, 600))
+        os.utime(clip_b, (600, 600))
+        check(studio.strip_cache_path(clip_a) != studio.strip_cache_path(clip_b),
+              "same-named clips in different folders shared a filmstrip")
+    finally:
+        studio.THUMB_DIR = original
+
+
 def test_clock_text(root):
     check(studio.clock(-1) == "0:00",
           "a negative clock value should clamp to zero")
@@ -3101,6 +3142,7 @@ def main():
              test_thumbnail_png_failure_not_cached,
              test_corrupt_thumbnail_cache_is_rebuilt,
              test_stale_thumbnail_parts_are_pruned,
+             test_same_stem_clips_keep_separate_cache,
              test_clock_text,
              test_size_text_boundaries,
              test_thumbnail_missing_source,
