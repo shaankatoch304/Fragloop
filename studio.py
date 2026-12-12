@@ -3968,7 +3968,7 @@ class Studio(QMainWindow):
         self.bulk_delete.setText(f"Delete selected ({n})")
         self.bulk_delete.setVisible(n > 0)
         live = [row for row in rows if not row.pending]
-        self.select_all.setVisible(bool(rows))
+        self.select_all.setVisible(bool(live))
         self.select_all.setText(
             "Clear selection"
             if live and all(row.check.isChecked() for row in live)
