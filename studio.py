@@ -3056,6 +3056,9 @@ class TrimDialog(QDialog):
 
     def set_start_here(self):
         seconds = min(self.timeline.playhead, self.timeline.end)
+        if self.timeline.end - seconds < 0.05:
+            self._warn("Move the playhead before the out point first.")
+            return
         if seconds != self.timeline.start:
             self._push_history()
         self.timeline.set_range(seconds, self.timeline.end)
@@ -3064,6 +3067,9 @@ class TrimDialog(QDialog):
 
     def set_end_here(self):
         seconds = max(self.timeline.playhead, self.timeline.start)
+        if seconds - self.timeline.start < 0.05:
+            self._warn("Move the playhead after the in point first.")
+            return
         if seconds != self.timeline.end:
             self._push_history()
         self.timeline.set_range(self.timeline.start, seconds)

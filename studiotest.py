@@ -3216,20 +3216,20 @@ def test_trim_marks_reject_collapse(root):
     studio.TrimDialog.set_end_here(out_at_in)
     check(out_at_in.timeline.end == 10.0,
           "O at the in point collapsed the range")
-    check(out_at_in.timeline.warned,
+    check(out_at_in.warned,
           "O at the in point did not explain why")
 
     in_at_out = fake(10.0)
     studio.TrimDialog.set_start_here(in_at_out)
     check(in_at_out.timeline.start == 0.0,
           "I at the out point collapsed the range")
-    check(in_at_out.timeline.warned,
+    check(in_at_out.warned,
           "I at the out point did not explain why")
 
     valid = fake(4.0)
     studio.TrimDialog.set_end_here(valid)
     check(valid.timeline.end == 4.0, "O inside the range did not trim")
-    check(not valid.timeline.warned, "a valid O press was rejected")
+    check(not valid.warned, "a valid O press was rejected")
 
 
 def test_clock_text(root):
