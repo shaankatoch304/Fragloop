@@ -1461,6 +1461,23 @@ def test_screenshot_recreates_shot_folder(root):
          recorder._log) = original
 
 
+def test_screenshot_reports_blocked_folder(root):
+    import recorder
+    blocked = root / "blocked-screenshots"
+    blocked.write_text("not a folder")
+    original = (recorder.SHOT_DIR, recorder._notify, recorder._log)
+    notices = []
+    recorder.SHOT_DIR = blocked
+    recorder._notify = notices.append
+    recorder._log = lambda text: None
+    try:
+        recorder._take_screenshot()
+        check(any("failed" in text for text in notices),
+              f"no failure notice for a blocked folder: {notices!r}")
+    finally:
+        (recorder.SHOT_DIR, recorder._notify, recorder._log) = original
+
+
 def test_start_recreates_record_folder(root):
     import recorder
     recordings = root / "missing-recordings"
@@ -3366,6 +3383,7 @@ def main():
              test_screenshot_cleanup_failure,
              test_screenshot_runs_one_at_a_time,
              test_screenshot_recreates_shot_folder,
+             test_screenshot_reports_blocked_folder,
              test_recording_room_check,
              test_recording_path_avoids_collisions,
              test_log_rotation, test_zero_size_text,
