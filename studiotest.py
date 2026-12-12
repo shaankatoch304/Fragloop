@@ -3188,6 +3188,38 @@ def test_thumbnail_missing_source(root):
           "a missing clip produced a thumbnail")
 
 
+def test_short_clip_thumbnail_seek(root):
+    """A sub-second clip must seek inside itself, not past its end."""
+    media = root / "short-thumb"
+    thumbs = root / "short-thumb-cache"
+    media.mkdir()
+    thumbs.mkdir()
+    clip = media / "short.mp4"
+    clip.write_bytes(b"x")
+    seeks = []
+
+    def fake_run(args):
+        ss = float(args[args.index("-ss") + 1])
+        seeks.append(ss)
+        # Like ffmpeg: a seek past the end writes no frame and still succeeds.
+        if ss < 0.5:
+            check(QImage(16, 9, QImage.Format_RGB32).save(args[-1]),
+                  "could not write the extracted frame")
+        return SimpleNamespace(returncode=0)
+
+    original = (studio.THUMB_DIR, studio.duration, studio._run)
+    studio.THUMB_DIR = thumbs
+    studio.duration = lambda path: 0.5
+    studio._run = fake_run
+    try:
+        thumb = _real_thumbnail(clip)
+    finally:
+        studio.THUMB_DIR, studio.duration, studio._run = original
+    check(thumb is not None, "a sub-second clip got no thumbnail")
+    check(seeks and all(0 <= seek < 0.5 for seek in seeks),
+          f"thumbnail seek landed outside the 0.5s clip: {seeks!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3208,6 +3240,7 @@ def main():
              test_clock_text,
              test_size_text_boundaries,
              test_thumbnail_missing_source,
+             test_short_clip_thumbnail_seek,
              test_corrupt_geometry_is_ignored,
              test_pending_context_menu, test_keyboard_open,
              test_keyboard_delete, test_copy_path,
