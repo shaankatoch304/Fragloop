@@ -12,6 +12,7 @@ import ctypes
 import ctypes.wintypes
 import datetime
 import itertools
+import math
 import os
 import shutil
 import subprocess
@@ -1001,7 +1002,8 @@ def _probe_duration(path):
              "-of", "csv=p=0", str(path)],
             capture_output=True, check=False, text=True, timeout=PROBE_TIMEOUT,
             creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
-        return float(out)
+        value = float(out)
+        return value if math.isfinite(value) and value >= 0 else 0.0
     except Exception:
         return 0.0
 
