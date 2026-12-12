@@ -3088,6 +3088,29 @@ def test_corrupt_thumbnail_cache_is_rebuilt(root):
         studio.THUMB_DIR, studio.duration, studio._run = original
 
 
+def test_strip_frame_failures_keep_positions(root):
+    image = QImage(4, 4, QImage.Format_RGB32)
+    image.fill(0xFF0000)
+    original = studio.extract_frames
+    studio.extract_frames = lambda path, times, width: [None, image, None]
+    try:
+        loader = studio._StripLoader(Path("x"), 30.0, 3)
+        got = []
+        loader.ready.connect(got.append)
+        loader._run()
+    finally:
+        studio.extract_frames = original
+    check(len(got) == 1 and len(got[0]) == 3,
+          f"a failed strip frame shifted the others: {got!r}")
+    check(got[0][0] is None and got[0][1] is image and got[0][2] is None,
+          "strip frames lost their time slots")
+    timeline = studio.TrimTimeline(30.0)
+    timeline.resize(300, 132)
+    timeline.set_frames(got[0])
+    check(not timeline.grab().isNull(),
+          "a timeline with a missing strip frame did not paint")
+
+
 def test_corrupt_strip_cache_is_rebuilt(root):
     folder = root / "bad-strip"
     folder.mkdir()
@@ -3354,7 +3377,8 @@ def main():
              test_concat_quoting, test_explorer_select_args,
              test_frame_size_caps, test_pillow_security_floor,
              test_trim, test_trim_failure_cleans_part,
-             test_strip_cache, test_corrupt_strip_cache_is_rebuilt,
+             test_strip_cache, test_strip_frame_failures_keep_positions,
+             test_corrupt_strip_cache_is_rebuilt,
              test_video_args, test_encoder_fallback, test_capture_fps,
              test_keyframe_args,
              test_closed_segments, test_segment_durations,
