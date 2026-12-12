@@ -3173,6 +3173,28 @@ def test_same_stem_clips_keep_separate_cache(root):
         studio.THUMB_DIR = original
 
 
+def test_select_all_hidden_for_pending_rows(root):
+    """A library of only saving rows has nothing to select."""
+    part = root / "2026-11-27_00-00-00_replay.part.mp4"
+    part.write_bytes(b"x")
+    os.utime(part, None)
+    row = row_for(part)
+    check(row.pending, "part row not marked as saving")
+
+    listing = studio.QVBoxLayout()
+    listing.addWidget(row)
+    listing.addStretch(1)
+    fake = SimpleNamespace(list=listing, _selected=set(),
+                           bulk_delete=QPushButton(),
+                           select_all=QPushButton())
+    studio.Studio._update_selection_ui(fake)
+    check(fake.select_all.isHidden(),
+          "Select all is offered when every row is still saving")
+    row.close()
+    row.deleteLater()
+    app.processEvents()
+
+
 def test_clock_text(root):
     check(studio.clock(-1) == "0:00",
           "a negative clock value should clamp to zero")
@@ -3254,6 +3276,7 @@ def main():
              test_corrupt_thumbnail_cache_is_rebuilt,
              test_stale_thumbnail_parts_are_pruned,
              test_same_stem_clips_keep_separate_cache,
+             test_select_all_hidden_for_pending_rows,
              test_clock_text,
              test_size_text_boundaries,
              test_thumbnail_missing_source,
