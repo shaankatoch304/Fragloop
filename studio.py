@@ -689,7 +689,7 @@ def thumbnail(path):
                 return None
         else:
             dur = duration(path)
-            ss = max(1.0, dur * 0.1) if dur else 1.0
+            ss = dur * 0.1 if dur else 0.0
             part = dest.with_name(dest.stem + ".part.png")
             try:
                 r = _run([str(FFMPEG), "-hide_banner", "-loglevel", "error",
