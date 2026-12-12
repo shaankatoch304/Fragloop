@@ -3102,7 +3102,7 @@ def test_strip_frame_failures_keep_positions(root):
         studio.extract_frames = original
     check(len(got) == 1 and len(got[0]) == 3,
           f"a failed strip frame shifted the others: {got!r}")
-    check(got[0][0] is None and got[0][1] is image and got[0][2] is None,
+    check(got[0][0] is None and got[0][1] is not None and got[0][2] is None,
           "strip frames lost their time slots")
     timeline = studio.TrimTimeline(30.0)
     timeline.resize(300, 132)

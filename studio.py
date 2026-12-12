@@ -1827,10 +1827,11 @@ class _StripLoader(QObject):
     def _run(self):
         times = [self.total * (i + 0.5) / self.count
                  for i in range(self.count)]
+        # Keep the None slots: a dropped frame would stretch the rest over
+        # its time range and put every later thumbnail out of place.
         images = extract_frames(self.path, times, STRIP_WIDTH)
-        frames = [image for image in images if image is not None]
         try:
-            self.ready.emit(frames)
+            self.ready.emit(images)
         except RuntimeError:
             pass  # the dialog closed
 
@@ -2415,6 +2416,8 @@ class TrimTimeline(QWidget):
         if self.frames:
             n = len(self.frames)
             for i, image in enumerate(self.frames):
+                if image is None:
+                    continue
                 t0 = self.total * i / n
                 t1 = self.total * (i + 1) / n
                 fx0 = self.x_at(t0)
