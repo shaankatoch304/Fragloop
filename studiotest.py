@@ -2673,6 +2673,23 @@ def test_closed_segments(root):
         recorder.BUFFER_DIR = original
 
 
+def test_probe_duration_rejects_invalid(root):
+    import recorder
+    original = recorder.subprocess.run
+    try:
+        for text in ("inf", "-inf", "nan", "-3.5", "", "oops"):
+            recorder.subprocess.run = (
+                lambda *a, _text=text, **k: SimpleNamespace(stdout=_text))
+            got = recorder._probe_duration(root / "clip.mkv")
+            check(got == 0.0, f"probe accepted {text!r} as {got!r}")
+        recorder.subprocess.run = (
+            lambda *a, **k: SimpleNamespace(stdout="12.5\n"))
+        check(recorder._probe_duration(root / "clip.mkv") == 12.5,
+              "probe rejected a valid duration")
+    finally:
+        recorder.subprocess.run = original
+
+
 def test_segment_durations(root):
     import recorder
     folder = root / "durs"
@@ -3280,6 +3297,7 @@ def main():
              test_video_args, test_encoder_fallback, test_capture_fps,
              test_keyframe_args,
              test_closed_segments, test_segment_durations,
+             test_probe_duration_rejects_invalid,
              test_audio_args, test_pcm_tail, test_audio_cut_ranges,
              test_record_audio_cut,
              test_pcm_tail_cuts, test_pcm_tail_long_cut,
