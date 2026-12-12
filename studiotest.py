@@ -3195,6 +3195,43 @@ def test_select_all_hidden_for_pending_rows(root):
     app.processEvents()
 
 
+def test_trim_marks_reject_collapse(root):
+    """I / O on the opposite edge must not zero the selection."""
+
+    def fake(playhead, start=0.0, end=10.0):
+        timeline = SimpleNamespace(playhead=playhead, start=start, end=end)
+
+        def set_range(a, b):
+            timeline.start = max(0.0, a)
+            timeline.end = max(timeline.start, b)
+        timeline.set_range = set_range
+        view = SimpleNamespace(timeline=timeline, shown=[], warned=[])
+        view._push_history = lambda: None
+        view._range_changed = lambda a, b: view.shown.append((a, b))
+        view._seeked = lambda seconds: None
+        view._warn = view.warned.append
+        return view
+
+    out_at_in = fake(0.0)
+    studio.TrimDialog.set_end_here(out_at_in)
+    check(out_at_in.timeline.end == 10.0,
+          "O at the in point collapsed the range")
+    check(out_at_in.timeline.warned,
+          "O at the in point did not explain why")
+
+    in_at_out = fake(10.0)
+    studio.TrimDialog.set_start_here(in_at_out)
+    check(in_at_out.timeline.start == 0.0,
+          "I at the out point collapsed the range")
+    check(in_at_out.timeline.warned,
+          "I at the out point did not explain why")
+
+    valid = fake(4.0)
+    studio.TrimDialog.set_end_here(valid)
+    check(valid.timeline.end == 4.0, "O inside the range did not trim")
+    check(not valid.timeline.warned, "a valid O press was rejected")
+
+
 def test_clock_text(root):
     check(studio.clock(-1) == "0:00",
           "a negative clock value should clamp to zero")
@@ -3277,6 +3314,7 @@ def main():
              test_stale_thumbnail_parts_are_pruned,
              test_same_stem_clips_keep_separate_cache,
              test_select_all_hidden_for_pending_rows,
+             test_trim_marks_reject_collapse,
              test_clock_text,
              test_size_text_boundaries,
              test_thumbnail_missing_source,
