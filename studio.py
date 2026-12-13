@@ -892,7 +892,12 @@ MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
 
 def when_text(stamp, now=None):
     """A short local time; add the date once the clip is not from today."""
-    then = time.localtime(stamp)
+    try:
+        then = time.localtime(stamp)
+    except (OSError, OverflowError, ValueError):
+        # NTFS stores dates before 1970 and Windows localtime rejects them.
+        # A bad timestamp must not hide the clip from the library.
+        return "Unknown date"
     current = time.localtime(now) if now is not None else time.localtime()
     clock = f"{then.tm_hour:02d}:{then.tm_min:02d}"
     if (then.tm_year, then.tm_yday) == (current.tm_year, current.tm_yday):
