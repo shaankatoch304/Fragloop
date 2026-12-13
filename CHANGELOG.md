@@ -12,6 +12,19 @@
   clips longer than an hour.
 - The trim dialog no longer says cuts land on a keyframe and are copied
   unchanged; it now says they are re-encoded for a frame-accurate cut.
+- Very short clips now get a thumbnail, and a probe that returns `inf`, `NaN`
+  or a negative length is treated as unknown instead of skewing a save.
+- Select all stays hidden while every row is still saving, and pressing I or O
+  at the opposite edge keeps the current range instead of collapsing it.
+- A filmstrip frame that fails to extract keeps its slot, so later thumbnails
+  no longer show the wrong moment.
+- A blocked or missing Screenshots folder now reports the failure instead of
+  ending the capture thread silently.
+- A failed final rename no longer loses a replay or trim: the finished file is
+  kept under a fallback name instead of being deleted.
+- Quitting the recorder no longer deletes a trim that is still encoding.
+- Clips with a timestamp Windows cannot format now show "Unknown date" instead
+  of disappearing from the library.
 
 ## 0.4.8 - 2026-12-11
 
