@@ -988,6 +988,27 @@ def test_quit_waits_for_save(root):
         recorder.REPLAY_DIR, recorder.RECORD_DIR = original
 
 
+def test_quit_keeps_active_trim(root):
+    import recorder
+    folder = root / "quit-trim"
+    folder.mkdir()
+    original = recorder.REPLAY_DIR, recorder.RECORD_DIR
+    recorder.REPLAY_DIR = recorder.RECORD_DIR = folder
+    trim = folder / "clip_trim.part.mp4"
+    trim.write_bytes(b"x")
+    replay = folder / "2026-12-13_12-00-00_replay.part.mp4"
+    replay.write_bytes(b"x")
+    recording = folder / "2026-12-13_12-00-00.part.mp4"
+    recording.write_bytes(b"x")
+    try:
+        recorder._wait_for_save()
+    finally:
+        recorder.REPLAY_DIR, recorder.RECORD_DIR = original
+    check(trim.exists(), "quitting deleted a trim that was still encoding")
+    check(not replay.exists() and not recording.exists(),
+          "quit left an engine .part.mp4 behind")
+
+
 def test_open_log(root):
     import recorder
     original_log = recorder.LOG
@@ -3464,6 +3485,7 @@ def main():
              test_bulk_delete_reports_partial_failure,
              test_bulk_delete_confirmation,
              test_quit_waits_for_save,
+             test_quit_keeps_active_trim,
              test_open_log, test_folder_menu_action,
              test_prune_cleans_stale_temp_files,
              test_manual_audio_anchor, test_manual_audio_keep,
