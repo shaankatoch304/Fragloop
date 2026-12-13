@@ -2047,6 +2047,18 @@ def test_clip_date(root):
           f"last year {studio.when_text(last_year, now)!r}")
 
 
+def test_clip_date_out_of_range(root):
+    now = time.mktime((2026, 12, 5, 18, 0, 0, 0, 0, -1))
+    for stamp in (-1, 1e12, float("inf"), float("nan")):
+        try:
+            text = studio.when_text(stamp, now)
+        except Exception as e:
+            raise AssertionError(
+                f"a clip with mtime {stamp!r} raised {type(e).__name__}: {e}")
+        check(text == "Unknown date",
+              f"out-of-range mtime {stamp!r} showed {text!r}")
+
+
 def test_missing_clip_mtime(root):
     missing = root / "already-gone.mp4"
     check(studio.file_mtime(missing) == 0.0,
@@ -3445,6 +3457,7 @@ def main():
              test_folder_open_failure_is_reported,
              test_bitrate_estimate, test_bitrate_debounce,
              test_preferences_escape, test_clip_date,
+             test_clip_date_out_of_range,
              test_missing_clip_mtime,
              test_concat_quoting, test_explorer_select_args,
              test_frame_size_caps, test_pillow_security_floor,
