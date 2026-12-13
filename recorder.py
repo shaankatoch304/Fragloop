@@ -1463,9 +1463,21 @@ def _save_replay():
         _notify("Saving last minutes...")
         dur = _mux_buffer_segments(chosen, listfile, part)
         if dur:
-            os.replace(part, out)
-            _log(f"replay saved: {out.name} ({dur:.0f}s)")
-            _notify(f"Saved {out.name}")
+            try:
+                os.replace(part, out)
+            except OSError as e:
+                # A player or scanner holding the target must not lose the
+                # finished replay; keep it as the .mkv fallback.
+                _log(f"replay rename failed: {e!r}")
+                if _concat_only(chosen, listfile, out.with_suffix(".mkv")):
+                    _log(f"replay kept as {out.stem}.mkv")
+                    _notify("Saved as .mkv (rename failed)")
+                else:
+                    _log("replay save failed: rename failed")
+                    _notify("Replay save failed - see recorder.log")
+            else:
+                _log(f"replay saved: {out.name} ({dur:.0f}s)")
+                _notify(f"Saved {out.name}")
         else:
             _log("replay save failed: concat or mux")
             _notify("Replay save failed - see recorder.log")
