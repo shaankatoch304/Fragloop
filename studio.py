@@ -495,7 +495,19 @@ def trim_clip(src, start, end, out):
             os.replace(part, out)
             return out
         except OSError:
-            pass
+            # A player or scanner holding the chosen name must not lose the
+            # finished trim; publish it beside that name instead.
+            n = 2
+            alt = out.with_name(f"{out.stem}_{n}.mp4")
+            while (alt.exists()
+                   or alt.with_name(alt.stem + ".part.mp4").exists()):
+                n += 1
+                alt = out.with_name(f"{out.stem}_{n}.mp4")
+            try:
+                os.replace(part, alt)
+                return alt
+            except OSError:
+                pass
     try:
         part.unlink(missing_ok=True)
     except OSError:
