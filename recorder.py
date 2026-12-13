@@ -1499,6 +1499,8 @@ def _wait_for_save():
         pass
     for folder in (REPLAY_DIR, RECORD_DIR):
         for part in folder.glob("*.part.mp4"):
+            if "_trim" in part.name:
+                continue  # a Studio trim is still encoding; not ours to delete
             try:
                 part.unlink(missing_ok=True)
             except OSError:
