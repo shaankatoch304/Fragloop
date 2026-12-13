@@ -1337,6 +1337,59 @@ def test_buffer_save_keeps_clip_when_rename_fails(root):
          recorder._manual_first) = original
 
 
+def test_replay_save_keeps_clip_when_rename_fails(root):
+    import recorder
+    seg = root / "replay-save.mkv"
+    seg.write_bytes(b"segment")
+    old = time.time() - 5
+    os.utime(seg, (old, old))
+    replay = root / "replay"
+    replay.mkdir()
+
+    def mux(chosen, listfile, part):
+        part.write_bytes(b"muxed")
+        return 10.0
+
+    def concat(chosen, listfile, out):
+        out.write_bytes(b"muxed")
+        return True
+
+    original = (recorder._closed_segments, recorder._mux_buffer_segments,
+                recorder._concat_only, recorder.os, recorder._log,
+                recorder._notify, recorder.REPLAY_DIR, recorder.BUFFER_DIR,
+                recorder.OUT_DIR, recorder._buffer_on, recorder._quitting,
+                recorder._save_lock)
+    notices, logs = [], []
+    recorder._closed_segments = lambda: [seg]
+    recorder._mux_buffer_segments = mux
+    recorder._concat_only = concat
+    recorder.os = SimpleNamespace(
+        replace=lambda src, dst: (_ for _ in ()).throw(OSError("locked")))
+    recorder._log = logs.append
+    recorder._notify = notices.append
+    recorder.REPLAY_DIR = replay
+    recorder.BUFFER_DIR = root
+    recorder.OUT_DIR = root
+    recorder._buffer_on = True
+    recorder._quitting = False
+    recorder._save_lock = threading.Lock()
+    try:
+        recorder._save_replay()
+    finally:
+        (recorder._closed_segments, recorder._mux_buffer_segments,
+         recorder._concat_only, recorder.os, recorder._log,
+         recorder._notify, recorder.REPLAY_DIR, recorder.BUFFER_DIR,
+         recorder.OUT_DIR, recorder._buffer_on, recorder._quitting,
+         recorder._save_lock) = original
+    kept = list(replay.glob("*_replay.mkv"))
+    check(len(kept) == 1 and kept[0].read_bytes() == b"muxed",
+          "a failed replay rename lost the finished clip")
+    check(not list(replay.glob("*_replay.mp4")),
+          "a replay whose rename failed was published anyway")
+    check(any(".mkv" in text for text in notices),
+          f"no replay fallback notice: {notices!r}")
+
+
 def test_mux_mic_failure_cleans_audio(root):
     import recorder
     seg = root / "buf_mic_mux.mkv"
@@ -3373,6 +3426,7 @@ def main():
              test_manual_save_holds_the_save_lock,
              test_stop_keeps_video_when_rename_fails,
              test_buffer_save_keeps_clip_when_rename_fails,
+             test_replay_save_keeps_clip_when_rename_fails,
              test_start_recreates_record_folder,
              test_mux_mic_failure_cleans_audio,
              test_mux_failure_cleans_audio_tails,
