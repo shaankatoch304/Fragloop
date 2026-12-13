@@ -2570,6 +2570,39 @@ def test_trim_failure_cleans_part(root):
     check(not out.exists(), "a timed-out trim published a clip")
 
 
+def test_trim_rename_failure_keeps_output(root):
+    src = root / "trim-rename.mp4"
+    src.write_bytes(b"x")
+    out = root / "trim-rename_trim.mp4"
+    alt = root / "trim-rename_trim_2.mp4"
+    part = out.with_name(out.stem + ".part.mp4")
+
+    def run(args, **kwargs):
+        if "-show_entries" in args:
+            return SimpleNamespace(returncode=0, stdout="")
+        part.write_bytes(b"trimmed")
+        return SimpleNamespace(returncode=0)
+
+    real_replace = os.replace
+
+    def replace(src_path, dst_path):
+        if Path(dst_path) == out:
+            raise OSError("locked")
+        real_replace(src_path, dst_path)
+
+    original = (studio.subprocess.run, studio.os)
+    studio.subprocess.run = run
+    studio.os = SimpleNamespace(replace=replace)
+    try:
+        got = studio.trim_clip(src, 0.0, 1.0, out)
+    finally:
+        studio.subprocess.run, studio.os = original
+    check(got == alt and alt.exists() and alt.read_bytes() == b"trimmed",
+          f"a failed trim rename lost the finished clip: {got}")
+    check(not out.exists(), "a trim whose rename failed was published anyway")
+    check(not part.exists(), "the finished trim was left as a part file")
+
+
 def test_strip_cache(root):
     folder = root / "strip"
     folder.mkdir()
@@ -3462,6 +3495,7 @@ def main():
              test_concat_quoting, test_explorer_select_args,
              test_frame_size_caps, test_pillow_security_floor,
              test_trim, test_trim_failure_cleans_part,
+             test_trim_rename_failure_keeps_output,
              test_strip_cache, test_strip_frame_failures_keep_positions,
              test_corrupt_strip_cache_is_rebuilt,
              test_video_args, test_encoder_fallback, test_capture_fps,
