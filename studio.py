@@ -580,7 +580,7 @@ def extract_frames(path, times, width):
 def _cache_prefix(path):
     """A stable per-file cache name; the tag keeps same-named captures apart."""
     tag = hashlib.sha1(os.path.normcase(str(path.resolve())).encode("utf-8"))
-    return f"{path.stem}_{int(path.stat().st_mtime)}_{tag.hexdigest()[:8]}"
+    return f"{path.stem}_{path.stat().st_mtime_ns}_{tag.hexdigest()[:8]}"
 
 
 def strip_cache_path(path):
