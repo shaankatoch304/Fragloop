@@ -1449,7 +1449,8 @@ def _save_replay():
         out = REPLAY_DIR / f"{stamp}_replay.mp4"
         part = out.with_name(out.stem + ".part.mp4")
         n = 2
-        while out.exists() or part.exists():
+        while (out.exists() or part.exists()
+               or out.with_suffix(".mkv").exists()):
             out = REPLAY_DIR / f"{stamp}_replay_{n}.mp4"
             part = out.with_name(out.stem + ".part.mp4")
             n += 1
