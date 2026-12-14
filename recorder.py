@@ -1365,7 +1365,14 @@ def _mux_buffer_segments(chosen, listfile, part):
         cuts = tuple(_buffer_cuts)
         # The segment mtime trails its last frame by the encoder queue.
         # Add that lag back or the audio plays early.
-        end_time = parts[-1].stat().st_mtime + REPLAY_MTIME_LAG
+        try:
+            end_time = parts[-1].stat().st_mtime + REPLAY_MTIME_LAG
+        except OSError:
+            # The newest segment vanished; the retry below drops it.
+            if len(parts) == 1:
+                return 0
+            parts = parts[:-1]
+            continue
         wav = _buffer_audio_tail(dur, end_time, cuts=cuts)
         mic = None
         try:
