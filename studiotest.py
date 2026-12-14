@@ -3476,6 +3476,13 @@ def test_float_replay_lengths(root):
     check(text == "1 min 30 s", f"float length text {text!r}")
 
 
+def test_zero_width_frame_is_empty(root):
+    check(studio.fit_frame_height(0, 1920, 1080) == 0,
+          "a zero-width frame got a height")
+    check(studio.fit_frame_height(-10, 1920, 1080) == 0,
+          "a negative-width frame got a height")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3552,7 +3559,8 @@ def main():
              test_recycle_flags,
              test_uninstall,
              test_infinite_time_is_not_fatal,
-             test_float_replay_lengths]
+             test_float_replay_lengths,
+             test_zero_width_frame_is_empty]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
