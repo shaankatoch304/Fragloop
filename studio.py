@@ -372,7 +372,7 @@ def video_size(path):
 
 def fit_frame_height(width, src_w, src_h, limit=MAX_FRAME_H):
     """Height for `width`, capped so an extreme aspect ratio stays cheap."""
-    if src_w <= 0 or src_h <= 0:
+    if width <= 0 or src_w <= 0 or src_h <= 0:
         return 0
     height = max(2, round(width * src_h / src_w))
     height -= height % 2
