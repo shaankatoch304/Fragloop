@@ -3598,6 +3598,42 @@ def test_replay_save_avoids_existing_mkv(root):
           f"the fallback replay was not saved beside the old one: {written!r}")
 
 
+def test_screenshot_rename_failure_keeps_capture(root):
+    import recorder
+    shots = root / "shot-rename"
+    real_replace = recorder.os.replace
+    replacements = []
+    notices = []
+
+    def fake_run(cmd, **kwargs):
+        Path(cmd[-1]).write_bytes(b"png")
+        return SimpleNamespace(returncode=0)
+
+    def locked_once(src, dst):
+        replacements.append(dst)
+        if len(replacements) == 1:
+            raise OSError("target locked")
+        real_replace(src, dst)
+
+    original = (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+                recorder._log, recorder.os)
+    recorder.SHOT_DIR = shots
+    recorder.subprocess.run = fake_run
+    recorder._notify = notices.append
+    recorder._log = lambda text: None
+    recorder.os = SimpleNamespace(replace=locked_once)
+    try:
+        recorder._take_screenshot()
+    finally:
+        (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+         recorder._log, recorder.os) = original
+    pngs = [p for p in shots.glob("*.png") if ".part." not in p.name]
+    check(len(pngs) == 1,
+          f"a blocked screenshot rename left {len(pngs)} captures")
+    check(any(text.startswith("Screenshot saved") for text in notices),
+          f"no saved notice after the fallback: {notices!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3679,7 +3715,8 @@ def main():
              test_thumbnail_cache_tracks_subsecond_mtime,
              test_thumbnail_survives_a_blocked_cache_write,
              test_pcm_tail_zero_duration_is_empty,
-             test_replay_save_avoids_existing_mkv]
+             test_replay_save_avoids_existing_mkv,
+             test_screenshot_rename_failure_keeps_capture]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
