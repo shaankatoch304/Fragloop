@@ -25,6 +25,12 @@
 - Quitting the recorder no longer deletes a trim that is still encoding.
 - Clips with a timestamp Windows cannot format now show "Unknown date" instead
   of disappearing from the library.
+- An infinite or non-finite trim time now shows `0:00` instead of crashing the
+  dialog, replay lengths given as floats format correctly, and a zero-width
+  preview asks for no frame height.
+- A thumbnail that finished decoding is kept even when its cache file cannot be
+  replaced, and a clip overwritten within the same second now rebuilds its
+  thumbnail instead of reusing the stale one.
 
 ## 0.4.8 - 2026-12-11
 
