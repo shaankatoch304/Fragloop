@@ -3634,6 +3634,49 @@ def test_screenshot_rename_failure_keeps_capture(root):
           f"no saved notice after the fallback: {notices!r}")
 
 
+def test_replay_save_drops_a_vanished_segment(root):
+    import recorder
+    replay = root / "replay-gone"
+    replay.mkdir()
+    seg = root / "replay-gone-segment.mkv"
+    seg.write_bytes(b"segment")
+    old = time.time() - 5
+    os.utime(seg, (old, old))
+    gone = root / "replay-gone-missing.mkv"
+    seen = {}
+
+    def mux(chosen, listfile, part):
+        seen["chosen"] = list(chosen)
+        return 0
+
+    original = (recorder._closed_segments, recorder._save_segments,
+                recorder._mux_buffer_segments, recorder._log,
+                recorder._notify, recorder.REPLAY_DIR, recorder.BUFFER_DIR,
+                recorder.OUT_DIR, recorder._buffer_on, recorder._quitting,
+                recorder._save_lock)
+    recorder._closed_segments = lambda: [seg, gone]
+    recorder._save_segments = lambda: 10
+    recorder._mux_buffer_segments = mux
+    recorder._log = lambda text: None
+    recorder._notify = lambda text: None
+    recorder.REPLAY_DIR = replay
+    recorder.BUFFER_DIR = root
+    recorder.OUT_DIR = root
+    recorder._buffer_on = True
+    recorder._quitting = False
+    recorder._save_lock = threading.Lock()
+    try:
+        recorder._save_replay()
+    finally:
+        (recorder._closed_segments, recorder._save_segments,
+         recorder._mux_buffer_segments, recorder._log, recorder._notify,
+         recorder.REPLAY_DIR, recorder.BUFFER_DIR, recorder.OUT_DIR,
+         recorder._buffer_on, recorder._quitting,
+         recorder._save_lock) = original
+    check(seen.get("chosen") == [seg],
+          f"a vanished segment kept the replay from saving: {seen!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3716,7 +3759,8 @@ def main():
              test_thumbnail_survives_a_blocked_cache_write,
              test_pcm_tail_zero_duration_is_empty,
              test_replay_save_avoids_existing_mkv,
-             test_screenshot_rename_failure_keeps_capture]
+             test_screenshot_rename_failure_keeps_capture,
+             test_replay_save_drops_a_vanished_segment]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
