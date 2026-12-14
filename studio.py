@@ -935,14 +935,14 @@ def file_mtime(path):
 
 
 def replay_length_text(seconds):
-    minutes, sec = divmod(seconds, 60)
+    minutes, sec = divmod(int(seconds), 60)
     if sec:
         return f"{minutes} min {sec} s"
     return "1 minute" if minutes == 1 else f"{minutes} minutes"
 
 
 def replay_label(seconds):
-    minutes, sec = divmod(seconds, 60)
+    minutes, sec = divmod(int(seconds), 60)
     return f"{minutes}:{sec:02d}" if sec else f"{minutes} min"
 
 
