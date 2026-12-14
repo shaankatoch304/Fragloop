@@ -3677,6 +3677,38 @@ def test_replay_save_drops_a_vanished_segment(root):
           f"a vanished segment kept the replay from saving: {seen!r}")
 
 
+def test_mux_skips_a_vanished_segment(root):
+    import recorder
+    good = root / "mux-good-segment.mkv"
+    good.write_bytes(b"segment")
+    gone = root / "mux-gone-segment.mkv"
+    seen = []
+
+    def fake_run(cmd, **kwargs):
+        Path(cmd[-1]).write_bytes(b"muxed")
+        return SimpleNamespace(returncode=0)
+
+    original = (recorder._segment_durations, recorder._buffer_audio_tail,
+                recorder._mic_tail, recorder._concat_lines,
+                recorder.subprocess.run)
+    recorder._segment_durations = lambda chosen: [1.0 for _ in chosen]
+    recorder._buffer_audio_tail = lambda *a, **k: None
+    recorder._mic_tail = lambda *a, **k: None
+    recorder._concat_lines = (
+        lambda chosen, listfile, durations=None: seen.append(list(chosen)))
+    recorder.subprocess.run = fake_run
+    try:
+        dur = recorder._mux_buffer_segments(
+            [good, gone], root / "mux-list.txt", root / "mux-part.mp4")
+    finally:
+        (recorder._segment_durations, recorder._buffer_audio_tail,
+         recorder._mic_tail, recorder._concat_lines,
+         recorder.subprocess.run) = original
+    check(dur == 1.0, f"a vanished segment stopped the mux: {dur!r}")
+    check(seen and seen[0] == [good],
+          f"the mux did not retry without the vanished segment: {seen!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3760,7 +3792,8 @@ def main():
              test_pcm_tail_zero_duration_is_empty,
              test_replay_save_avoids_existing_mkv,
              test_screenshot_rename_failure_keeps_capture,
-             test_replay_save_drops_a_vanished_segment]
+             test_replay_save_drops_a_vanished_segment,
+             test_mux_skips_a_vanished_segment]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
