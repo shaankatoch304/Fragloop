@@ -393,7 +393,10 @@ def cover_rect(size, width, height):
 
 def format_time(seconds, precise=True):
     """`m:ss.mmm` for the in/out pills, `m:ss` for the ruler and clock."""
-    ms = round(max(0.0, float(seconds)) * 1000)
+    seconds = float(seconds)
+    if not math.isfinite(seconds):
+        seconds = 0.0
+    ms = round(max(0.0, seconds) * 1000)
     hours, rem = divmod(ms, 3_600_000)
     minutes, rem = divmod(rem, 60_000)
     secs, millis = divmod(rem, 1000)
@@ -405,7 +408,10 @@ def format_time(seconds, precise=True):
 
 def format_ruler(seconds):
     """Filmora-style `HH:MM:SS` labels; the trim itself stays second-based."""
-    total = round(max(0.0, float(seconds)))
+    seconds = float(seconds)
+    if not math.isfinite(seconds):
+        seconds = 0.0
+    total = round(max(0.0, seconds))
     hours, rem = divmod(total, 3600)
     minutes, secs = divmod(rem, 60)
     return f"{hours:02d}:{minutes:02d}:{secs:02d}"
