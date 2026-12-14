@@ -3455,6 +3455,18 @@ def test_short_clip_thumbnail_seek(root):
           f"thumbnail seek landed outside the 0.5s clip: {seeks!r}")
 
 
+def test_infinite_time_is_not_fatal(root):
+    for seconds in (float("inf"), float("-inf")):
+        try:
+            text = studio.format_time(seconds)
+            ruler = studio.format_ruler(seconds)
+        except Exception as e:
+            raise AssertionError(
+                f"{seconds!r} seconds raised {type(e).__name__}: {e}")
+        check(text == "0:00.000", f"{seconds!r} seconds showed {text!r}")
+        check(ruler == "00:00:00", f"{seconds!r} ruler showed {ruler!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3529,7 +3541,8 @@ def main():
              test_pcm_tail_cuts, test_pcm_tail_long_cut,
              test_mic_tail_ignores_the_previous_session,
              test_recycle_flags,
-             test_uninstall]
+             test_uninstall,
+             test_infinite_time_is_not_fatal]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
