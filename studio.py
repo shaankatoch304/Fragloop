@@ -700,11 +700,8 @@ def thumbnail(path):
             try:
                 os.replace(part, dest)
             except OSError:
-                try:
-                    part.unlink(missing_ok=True)
-                except OSError:
-                    pass
-                return None
+                # A locked cache folder must not hide a frame we just decoded.
+                return part if part.exists() else None
         else:
             dur = duration(path)
             ss = dur * 0.1 if dur else 0.0
@@ -718,7 +715,6 @@ def thumbnail(path):
                           str(part)])
                 if r.returncode != 0:
                     raise OSError(f"ffmpeg exited {r.returncode}")
-                os.replace(part, dest)
             except (OSError, subprocess.TimeoutExpired):
                 # Never cache a partial frame: it would be reused for this clip.
                 try:
@@ -726,6 +722,11 @@ def thumbnail(path):
                 except OSError:
                     pass
                 return None
+            try:
+                os.replace(part, dest)
+            except OSError:
+                # The extraction finished, so the part is a usable frame.
+                return part if part.exists() else None
     return dest if dest.exists() else None
 
 
