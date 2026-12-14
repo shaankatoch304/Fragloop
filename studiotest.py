@@ -3494,6 +3494,32 @@ def test_thumbnail_cache_tracks_subsecond_mtime(root):
           "a same-second overwrite reused the old thumbnail cache")
 
 
+def test_thumbnail_survives_a_blocked_cache_write(root):
+    shot = root / "blocked-thumb.png"
+    make_png(shot)
+    thumbs = root / "blocked-thumb-cache"
+    thumbs.mkdir()
+
+    class LockedOs:
+        def __getattr__(self, name):
+            return getattr(os, name)
+
+        def replace(self, src, dst):
+            raise OSError("cache locked")
+
+    original = (studio.THUMB_DIR, studio.os)
+    studio.THUMB_DIR = thumbs
+    studio.os = LockedOs()
+    try:
+        thumb = _real_thumbnail(shot)
+    finally:
+        studio.THUMB_DIR, studio.os = original
+    check(thumb is not None,
+          "a blocked cache write lost a valid screenshot thumbnail")
+    check(studio.load_image(thumb) is not None,
+          "the fallback thumbnail is unreadable")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3572,7 +3598,8 @@ def main():
              test_infinite_time_is_not_fatal,
              test_float_replay_lengths,
              test_zero_width_frame_is_empty,
-             test_thumbnail_cache_tracks_subsecond_mtime]
+             test_thumbnail_cache_tracks_subsecond_mtime,
+             test_thumbnail_survives_a_blocked_cache_write]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
