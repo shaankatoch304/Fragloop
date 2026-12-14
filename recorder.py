@@ -832,7 +832,7 @@ def _pcm_tail(pattern, rate, channels, dur, end_time, sync, cuts=(),
               files=None):
     """Build a WAV holding the last `dur` seconds of `pattern` PCM files."""
     frame_bytes = channels * 2
-    need = int(dur * rate) * frame_bytes
+    need = max(0, int(dur * rate)) * frame_bytes
     # video ends when the last closed segment was finished; drop the audio
     # recorded since then, *before* cutting to `need`. The sync value trims
     # a little extra because captured audio runs early vs. the video.
@@ -884,7 +884,7 @@ def _pcm_tail(pattern, rate, channels, dur, end_time, sync, cuts=(),
     if cuts:
         chunks = [(p, _apply_cuts(data, p, cuts)) for p, data in chunks]
     data = b"".join(reversed([data for _, data in chunks]))
-    data = data[-need:]
+    data = data[-need:] if need else b""
     if len(data) < need:
         # buffer just started: pad the start so the track stays aligned
         data = b"\x00" * (need - len(data)) + data
