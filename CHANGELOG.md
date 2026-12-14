@@ -31,6 +31,11 @@
 - A thumbnail that finished decoding is kept even when its cache file cannot be
   replaced, and a clip overwritten within the same second now rebuilds its
   thumbnail instead of reusing the stale one.
+- A screenshot whose first target name is locked now saves under a fallback
+  name instead of deleting the finished PNG, and a replay save no longer
+  overwrites an older `.mkv` fallback with the same timestamp. A save also
+  skips buffer segments that vanished mid-run, and a zero-length audio tail no
+  longer writes the whole buffer into the clip.
 
 ## 0.4.8 - 2026-12-11
 
