@@ -3467,6 +3467,15 @@ def test_infinite_time_is_not_fatal(root):
         check(ruler == "00:00:00", f"{seconds!r} ruler showed {ruler!r}")
 
 
+def test_float_replay_lengths(root):
+    label = studio.replay_label(90.0)
+    minute = studio.replay_label(60.0)
+    text = studio.replay_length_text(90.0)
+    check(label == "1:30", f"float 90 s label {label!r}")
+    check(minute == "1 min", f"float one-minute label {minute!r}")
+    check(text == "1 min 30 s", f"float length text {text!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3542,7 +3551,8 @@ def main():
              test_mic_tail_ignores_the_previous_session,
              test_recycle_flags,
              test_uninstall,
-             test_infinite_time_is_not_fatal]
+             test_infinite_time_is_not_fatal,
+             test_float_replay_lengths]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
