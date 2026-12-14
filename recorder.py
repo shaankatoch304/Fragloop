@@ -1546,9 +1546,21 @@ def _take_screenshot():
                 check=False, creationflags=subprocess.CREATE_NO_WINDOW,
                 timeout=SHOT_TIMEOUT)
             if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
-                os.replace(tmp, out)
-                _log(f"screenshot saved: {out.name}")
-                _notify(f"Screenshot saved: {out.name}")
+                # One locked name (a scanner holding the file) must not throw
+                # away a capture that is already on disk.
+                target = out
+                n = 2
+                while True:
+                    try:
+                        os.replace(tmp, target)
+                        break
+                    except OSError:
+                        if n > 20:
+                            raise
+                        target = SHOT_DIR / f"{stamp}_screenshot_{n}.png"
+                        n += 1
+                _log(f"screenshot saved: {target.name}")
+                _notify(f"Screenshot saved: {target.name}")
                 return
             _log(f"screenshot failed ({r.returncode})")
         except Exception as e:
