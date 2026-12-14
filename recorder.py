@@ -1422,6 +1422,14 @@ def _save_replay():
             _notify("Replay buffer is off - try Alt+P again")
             return
         segs = _closed_segments()
+        # A segment pruned from under us must not fail the whole save; the
+        # ones that are still on disk are enough for a replay.
+        while segs:
+            try:
+                segs[-1].stat()
+                break
+            except OSError:
+                segs.pop()
         # An open segment's mtime keeps moving while concat reads it, which
         # made one replay play ~0.1 s late. Use only finished segments.
         if segs and time.time() - segs[-1].stat().st_mtime < 0.3:
