@@ -3483,6 +3483,17 @@ def test_zero_width_frame_is_empty(root):
           "a negative-width frame got a height")
 
 
+def test_thumbnail_cache_tracks_subsecond_mtime(root):
+    clip = root / "subsecond.mp4"
+    clip.write_bytes(b"x")
+    os.utime(clip, (100.1, 100.1))
+    first = studio._cache_prefix(clip)
+    os.utime(clip, (100.9, 100.9))
+    second = studio._cache_prefix(clip)
+    check(first != second,
+          "a same-second overwrite reused the old thumbnail cache")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3560,7 +3571,8 @@ def main():
              test_uninstall,
              test_infinite_time_is_not_fatal,
              test_float_replay_lengths,
-             test_zero_width_frame_is_empty]
+             test_zero_width_frame_is_empty,
+             test_thumbnail_cache_tracks_subsecond_mtime]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
