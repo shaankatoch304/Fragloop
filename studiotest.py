@@ -3541,6 +3541,63 @@ def test_pcm_tail_zero_duration_is_empty(root):
           f"a negative-duration tail kept {frames[-1]} frames")
 
 
+def test_replay_save_avoids_existing_mkv(root):
+    import datetime as real_datetime
+    import recorder
+    replay = root / "replay-mkv"
+    replay.mkdir()
+    existing = replay / "2026-12-14_12-00-00_replay.mkv"
+    existing.write_bytes(b"old")
+    seg = root / "replay-mkv-segment.mkv"
+    seg.write_bytes(b"segment")
+    old = time.time() - 5
+    os.utime(seg, (old, old))
+    written = []
+
+    def mux(chosen, listfile, part):
+        part.write_bytes(b"muxed")
+        return 10.0
+
+    def concat(chosen, listfile, out):
+        written.append(out)
+        out.write_bytes(b"new")
+        return True
+
+    fixed = real_datetime.datetime(2026, 12, 14, 12, 0, 0)
+    original = (recorder._closed_segments, recorder._mux_buffer_segments,
+                recorder._concat_only, recorder.os, recorder._log,
+                recorder._notify, recorder.REPLAY_DIR, recorder.BUFFER_DIR,
+                recorder.OUT_DIR, recorder._buffer_on, recorder._quitting,
+                recorder._save_lock, recorder.datetime)
+    recorder._closed_segments = lambda: [seg]
+    recorder._mux_buffer_segments = mux
+    recorder._concat_only = concat
+    recorder.os = SimpleNamespace(
+        replace=lambda src, dst: (_ for _ in ()).throw(OSError("locked")))
+    recorder._log = lambda text: None
+    recorder._notify = lambda text: None
+    recorder.REPLAY_DIR = replay
+    recorder.BUFFER_DIR = root
+    recorder.OUT_DIR = root
+    recorder._buffer_on = True
+    recorder._quitting = False
+    recorder._save_lock = threading.Lock()
+    recorder.datetime = SimpleNamespace(
+        datetime=SimpleNamespace(now=lambda: fixed))
+    try:
+        recorder._save_replay()
+    finally:
+        (recorder._closed_segments, recorder._mux_buffer_segments,
+         recorder._concat_only, recorder.os, recorder._log,
+         recorder._notify, recorder.REPLAY_DIR, recorder.BUFFER_DIR,
+         recorder.OUT_DIR, recorder._buffer_on, recorder._quitting,
+         recorder._save_lock, recorder.datetime) = original
+    check(existing.read_bytes() == b"old",
+          "a replay save overwrote an earlier .mkv fallback")
+    check(len(written) == 1 and written[0].read_bytes() == b"new",
+          f"the fallback replay was not saved beside the old one: {written!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3621,7 +3678,8 @@ def main():
              test_zero_width_frame_is_empty,
              test_thumbnail_cache_tracks_subsecond_mtime,
              test_thumbnail_survives_a_blocked_cache_write,
-             test_pcm_tail_zero_duration_is_empty]
+             test_pcm_tail_zero_duration_is_empty,
+             test_replay_save_avoids_existing_mkv]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
