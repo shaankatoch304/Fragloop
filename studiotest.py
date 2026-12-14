@@ -3520,6 +3520,27 @@ def test_thumbnail_survives_a_blocked_cache_write(root):
           "the fallback thumbnail is unreadable")
 
 
+def test_pcm_tail_zero_duration_is_empty(root):
+    import recorder
+    original = recorder.BUFFER_DIR
+    recorder.BUFFER_DIR = root
+    frames = {}
+    try:
+        rate, channels = 48000, 2
+        (root / "aud_zero.pcm").write_bytes(b"\x01\x00" * rate * channels)
+        for seconds in (0, -1):
+            wav = recorder._pcm_tail("aud_*.pcm", rate, channels, seconds,
+                                     time.time(), 0.0)
+            with wave.open(str(wav), "rb") as w:
+                frames[seconds] = w.getnframes()
+    finally:
+        recorder.BUFFER_DIR = original
+    check(frames[0] == 0,
+          f"a zero-duration tail kept {frames[0]} frames")
+    check(frames[-1] == 0,
+          f"a negative-duration tail kept {frames[-1]} frames")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3599,7 +3620,8 @@ def main():
              test_float_replay_lengths,
              test_zero_width_frame_is_empty,
              test_thumbnail_cache_tracks_subsecond_mtime,
-             test_thumbnail_survives_a_blocked_cache_write]
+             test_thumbnail_survives_a_blocked_cache_write,
+             test_pcm_tail_zero_duration_is_empty]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
