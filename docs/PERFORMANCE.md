@@ -18,3 +18,4 @@ Small things to check when Fragloop capture stutters.
 - Check %LOCALAPPDATA%\Fragloop\recorder.log after a stutter.
 - Use borderless fullscreen and avoid switching display modes mid-session.
 - Turn off Windows Game DVR to avoid a second capture hook.
+- Keep the game's frame rate below the display refresh to reduce queueing.
