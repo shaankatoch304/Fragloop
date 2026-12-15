@@ -191,9 +191,8 @@ def _encoder():
 
 
 def _capture_fps(encoder=None):
-    # 120 is 2x60: a 60 fps game becomes even duplicate pairs that players
-    # halve cleanly, while a 100+ fps game keeps its motion. Capturing at 240
-    # only added uneven duplicates for 30-60 fps games.
+    # 75 keeps the capture smooth without paying the 120 fps duplication and
+    # NVENC cost; it is still above 60, so fast motion survives.
     cap = SOFTWARE_FPS if encoder == "libx265" else RECORD_FPS
     return min(_display_hz() or cap, cap)
 
