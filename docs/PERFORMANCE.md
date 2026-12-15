@@ -7,3 +7,4 @@ Small things to check when Fragloop capture stutters.
 - Run one capture tool at a time; OBS and Fragloop share the hardware encoder.
 - Keep the replay buffer on an SSD with free space.
 - Capture at 75 fps unless you need more; it is the lightest encoder load.
+- Lower the bitrate in Preferences when the encoder cannot keep up.
