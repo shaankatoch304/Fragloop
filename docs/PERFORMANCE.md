@@ -15,3 +15,4 @@ Small things to check when Fragloop capture stutters.
 - Keep laptops plugged in for long sessions.
 - Leave GPU headroom; a saturated card starves the encoder.
 - Watch GPU memory in Task Manager; a full card stalls the encoder.
+- Check %LOCALAPPDATA%\Fragloop\recorder.log after a stutter.
