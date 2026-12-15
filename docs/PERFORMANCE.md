@@ -12,3 +12,4 @@ Small things to check when Fragloop capture stutters.
 - Shorten the replay buffer when the disk is the bottleneck.
 - Disable animated wallpapers while gaming.
 - Use the High performance power plan.
+- Keep laptops plugged in for long sessions.
