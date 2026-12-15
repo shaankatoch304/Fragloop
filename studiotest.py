@@ -3432,6 +3432,14 @@ def test_trim_marks_reject_collapse(root):
     check(not valid.warned, "a valid O press was rejected")
 
 
+def test_replay_label_boundaries(root):
+    check(studio.replay_label(0) == "0 min", "a zero replay label")
+    check(studio.replay_label(59.9) == "0:59",
+          "a sub-minute replay label dropped its seconds")
+    check(studio.replay_label(60.9) == "1 min",
+          "a 60-second replay label kept a second field")
+
+
 def test_clock_text(root):
     check(studio.clock(-1) == "0:00",
           "a negative clock value should clamp to zero")
@@ -3813,6 +3821,7 @@ def main():
              test_recording_path_avoids_collisions,
              test_log_rotation, test_zero_size_text,
              test_replay_text_helpers,
+             test_replay_label_boundaries,
              test_folder_open_failure_is_reported,
              test_bitrate_estimate, test_bitrate_debounce,
              test_preferences_escape, test_clip_date,
