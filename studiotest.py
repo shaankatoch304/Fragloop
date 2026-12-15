@@ -2094,6 +2094,16 @@ def test_trim_path_skips_part_files(root):
           "a taken part name was reused")
 
 
+def test_missing_strip_source(root):
+    missing = root / "missing-strip.mp4"
+    check(studio.strip_cache_path(missing) is None,
+          "a missing clip got a strip cache path")
+    check(studio.load_strip(missing) == [],
+          "a missing clip produced strip frames")
+    check(studio.build_strip(missing) is None,
+          "a missing clip produced a filmstrip")
+
+
 def test_missing_clip_mtime(root):
     missing = root / "already-gone.mp4"
     check(studio.file_mtime(missing) == 0.0,
@@ -3800,6 +3810,7 @@ def main():
              test_size_text_boundaries,
              test_thumbnail_missing_source,
              test_short_clip_thumbnail_seek,
+             test_missing_strip_source,
              test_corrupt_geometry_is_ignored,
              test_pending_context_menu, test_keyboard_open,
              test_keyboard_delete, test_copy_path,
