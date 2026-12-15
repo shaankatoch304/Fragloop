@@ -3441,6 +3441,15 @@ def test_clock_text(root):
           "a clip over an hour should show an hour field")
 
 
+def test_time_format_rolls_over_an_hour(root):
+    check(studio.format_time(3599.9996) == "1:00:00.000",
+          "milliseconds did not roll over to the next hour")
+    check(studio.format_ruler(3599.6) == "01:00:00",
+          "the ruler did not round up to the next hour")
+    check(studio.format_ruler(3599.4) == "00:59:59",
+          "the ruler did not round down below the hour")
+
+
 def test_size_text_boundaries(root):
     check(studio.size_text(2**20 - 1) == "1 MB",
           "a byte short of 1 MB should round up to 1 MB")
@@ -3828,6 +3837,7 @@ def main():
              test_recycle_flags,
              test_uninstall,
              test_infinite_time_is_not_fatal,
+             test_time_format_rolls_over_an_hour,
              test_float_replay_lengths,
              test_zero_width_frame_is_empty,
              test_thumbnail_cache_tracks_subsecond_mtime,
