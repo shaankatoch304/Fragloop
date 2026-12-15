@@ -10,7 +10,7 @@ implemented but not verified on an AMD machine.
 
 ![Fragloop Studio](docs/screenshot.png)
 
-Fragloop records at up to 120 fps straight from the GPU and keeps
+Fragloop records at up to 75 fps straight from the GPU and keeps
 a rolling buffer (5 minutes by default, up to 15). Press `Alt+P` and the buffer
 is saved as an MP4 — no need to have been recording. `Alt+G` records manually,
 and `Alt+F` saves a PNG screenshot.
