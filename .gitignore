@@ -13,3 +13,6 @@ ffprobe.exe
 venv/
 .vscode/
 .idea/
+.coverage
+.coverage.*
+.ruff_cache/
