@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Capture now tops out at 75 fps instead of 120: still above 60 for smooth
+  motion, without the duplicate frames and NVENC load of the higher cap.
+  Software HEVC stays at 60 fps.
 - Thumbnail and filmstrip caches now rebuild after a failed or corrupt save and
   clean up leftover partial files. Same-named captures in different folders no
   longer share a cache entry, and a clip that vanished between listing and
