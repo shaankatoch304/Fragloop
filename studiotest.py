@@ -2110,6 +2110,16 @@ def test_explorer_select_args(root):
           f"explorer select args {args!r}")
 
 
+def test_cover_rect_wide_source(root):
+    crop = studio.cover_rect(studio.QSize(4000, 2), 148, 84)
+    check(crop.width() == 4 and crop.height() == 2,
+          f"wide cover crop is {crop.width()}x{crop.height()}")
+    check(crop.x() == 1998 and crop.y() == 0,
+          "wide cover crop was not centred")
+    check(studio.cover_rect(studio.QSize(0, 0), 148, 84).isNull(),
+          "an empty source produced a cover crop")
+
+
 def test_frame_size_caps(root):
     check(studio.fit_frame_height(760, 1920, 1080) == 428,
           "normal preview height changed")
@@ -3829,6 +3839,7 @@ def main():
              test_missing_clip_mtime,
              test_concat_quoting, test_explorer_select_args,
              test_frame_size_caps, test_pillow_security_floor,
+             test_cover_rect_wide_source,
              test_trim, test_trim_failure_cleans_part,
              test_trim_rename_failure_keeps_output,
              test_trim_path_skips_part_files,
