@@ -52,7 +52,7 @@ cleanup.
   NVIDIA, AMF on AMD, or Quick Sync on Intel, all encoding 10-bit HEVC. On a
   PC without a GPU encoder it falls back to software HEVC.
 - **Smooth CFR capture** — manual clips and the replay buffer record at a
-  constant 120 fps, or the display's current rate when that is lower. CFR output
+  constant 75 fps, or the display's current rate when that is lower. CFR output
   avoids the judder VFR capture produces in players.
 - **Configurable replay buffer** — 1 to 15 minutes with second-level precision
   (5 minutes by default), two-second segments, saved in seconds.
