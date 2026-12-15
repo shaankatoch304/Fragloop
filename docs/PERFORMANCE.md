@@ -13,3 +13,4 @@ Small things to check when Fragloop capture stutters.
 - Disable animated wallpapers while gaming.
 - Use the High performance power plan.
 - Keep laptops plugged in for long sessions.
+- Leave GPU headroom; a saturated card starves the encoder.
