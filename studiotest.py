@@ -2775,7 +2775,7 @@ def test_capture_fps(root):
               "unknown refresh rate lost the fallback")
         recorder._display_hz = lambda: 240
         check(recorder._capture_fps("libx265") == recorder.SOFTWARE_FPS,
-              "software HEVC tried to record 120 fps")
+              "software HEVC ignored its lower cap")
     finally:
         recorder._display_hz = original
 
