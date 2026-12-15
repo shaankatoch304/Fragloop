@@ -19,3 +19,4 @@ Small things to check when Fragloop capture stutters.
 - Use borderless fullscreen and avoid switching display modes mid-session.
 - Turn off Windows Game DVR to avoid a second capture hook.
 - Keep the game's frame rate below the display refresh to reduce queueing.
+- Test a short manual clip before recording a long session.
