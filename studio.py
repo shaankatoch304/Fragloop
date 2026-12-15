@@ -591,6 +591,18 @@ def strip_cache_path(path):
         return None
 
 
+def _strip_cache_ok(dest):
+    """A cached strip is reusable only when every frame slot decodes."""
+    sheet = load_image(dest)
+    if sheet is not None and sheet.width() >= STRIP_FRAMES:
+        return True
+    try:
+        dest.unlink()
+    except OSError:
+        pass
+    return False
+
+
 def load_strip(path):
     """The cached filmstrip frames, or [] when it has not been built yet."""
     dest = strip_cache_path(path)
@@ -611,7 +623,7 @@ def build_strip(path, duration_fn=None, size_fn=None):
     dest = strip_cache_path(path)
     if dest is None:
         return None
-    if _image_cache_ok(dest):
+    if _strip_cache_ok(dest):
         return dest
     total = (duration_fn or duration)(path)
     width, height = (size_fn or video_size)(path)
@@ -840,7 +852,7 @@ class StripCache:
 
     def request(self, path):
         dest = strip_cache_path(path)
-        if dest is None or _image_cache_ok(dest):
+        if dest is None or _strip_cache_ok(dest):
             return
         key = str(path)
         with self._lock:
