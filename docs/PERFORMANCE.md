@@ -11,3 +11,4 @@ Small things to check when Fragloop capture stutters.
 - Use the hardware encoder (NVENC, AMF, Quick Sync) instead of software HEVC.
 - Shorten the replay buffer when the disk is the bottleneck.
 - Disable animated wallpapers while gaming.
+- Use the High performance power plan.
