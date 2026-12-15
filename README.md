@@ -139,7 +139,7 @@ HEVC is capped at 60 fps.
 ## How it works
 
 1. `ddagrab` captures the display on the GPU and duplicates frames to a
-   constant 120 fps, or the display's current rate when that is lower.
+   constant 75 fps, or the display's current rate when that is lower.
 2. The first working encoder (`hevc_nvenc`, `hevc_amf`, `hevc_qsv`, then
    software `libx265`) encodes 10-bit HEVC at the Preferences bitrate (80 Mbit/s
    average and 110 Mbit/s peaks by default) into two-second Matroska segments
