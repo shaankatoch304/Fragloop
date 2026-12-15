@@ -8,3 +8,4 @@ Small things to check when Fragloop capture stutters.
 - Keep the replay buffer on an SSD with free space.
 - Capture at 75 fps unless you need more; it is the lightest encoder load.
 - Lower the bitrate in Preferences when the encoder cannot keep up.
+- Use the hardware encoder (NVENC, AMF, Quick Sync) instead of software HEVC.
