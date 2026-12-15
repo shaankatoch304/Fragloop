@@ -6,3 +6,4 @@ Small things to check when Fragloop capture stutters.
 - Close overlay apps (NVIDIA App, Discord, Xbox Game Bar) while capturing.
 - Run one capture tool at a time; OBS and Fragloop share the hardware encoder.
 - Keep the replay buffer on an SSD with free space.
+- Capture at 75 fps unless you need more; it is the lightest encoder load.
