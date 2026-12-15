@@ -58,8 +58,8 @@ def _display_hz():
     return hz if 24 <= hz <= 500 else 0
 
 
-RECORD_FPS = 120               # capture cap, and fallback if the display rate is unknown
-SOFTWARE_FPS = 60              # libx265 cannot keep up with 120 fps on most CPUs
+RECORD_FPS = 75                # capture cap, and fallback if the display rate is unknown
+SOFTWARE_FPS = 60              # libx265 cannot keep up with high frame rates on most CPUs
 VIDEO_BITRATE = 80             # Mbps fallback; Preferences can set 20-200
 BITRATE_MIN, BITRATE_MAX = 20, 200
 # Hardware HEVC first, software HEVC last. Every path encodes 10-bit HEVC at
