@@ -157,6 +157,8 @@ HEVC is capped at 60 fps.
 
 ## Build from source
 
+Python 3.12 is what the build and CI checks use.
+
 ```powershell
 python -m venv .venv
 .venv\Scripts\activate
