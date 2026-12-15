@@ -21,3 +21,4 @@ Small things to check when Fragloop capture stutters.
 - Keep the game's frame rate below the display refresh to reduce queueing.
 - Test a short manual clip before recording a long session.
 - Try the portable build when an issue looks machine-specific.
+- Include the GPU model and recorder.log when reporting a stutter.
