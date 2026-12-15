@@ -3271,6 +3271,33 @@ def test_corrupt_strip_cache_is_rebuilt(root):
         dest.unlink(missing_ok=True)
 
 
+def test_narrow_strip_cache_is_rebuilt(root):
+    folder = root / "narrow-strip"
+    folder.mkdir()
+    clip = folder / "narrow.mp4"
+    clip.write_bytes(b"x")
+    dest = studio.strip_cache_path(clip)
+    check(dest is not None, "no strip cache path")
+    studio.THUMB_DIR.mkdir(parents=True, exist_ok=True)
+    narrow = QImage(1, 1, QImage.Format_RGB32)
+    narrow.fill(0x2a3340)
+    check(narrow.save(str(dest)), "could not write a narrow strip")
+
+    original = (studio.duration, studio.video_size, studio.extract_frame)
+    studio.duration = lambda path: 10.0
+    studio.video_size = lambda path: (1920, 1080)
+    studio.extract_frame = lambda path, seconds, width: QImage(
+        width, 90, QImage.Format_RGB32)
+    try:
+        check(studio.build_strip(clip) == dest,
+              "a narrow cached strip was not rebuilt")
+        check(len(studio.load_strip(clip)) == studio.STRIP_FRAMES,
+              "the rebuilt strip lost its frames")
+    finally:
+        studio.duration, studio.video_size, studio.extract_frame = original
+        dest.unlink(missing_ok=True)
+
+
 def test_stale_thumbnail_parts_are_pruned(root):
     thumbs = root / "thumb-parts"
     thumbs.mkdir()
@@ -3774,6 +3801,7 @@ def main():
              test_trim_rename_failure_keeps_output,
              test_strip_cache, test_strip_frame_failures_keep_positions,
              test_corrupt_strip_cache_is_rebuilt,
+             test_narrow_strip_cache_is_rebuilt,
              test_video_args, test_encoder_fallback, test_capture_fps,
              test_keyframe_args,
              test_closed_segments, test_segment_durations,
