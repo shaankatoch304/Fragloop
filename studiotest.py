@@ -2080,6 +2080,20 @@ def test_clip_date_out_of_range(root):
               f"out-of-range mtime {stamp!r} showed {text!r}")
 
 
+def test_trim_path_skips_part_files(root):
+    clip = root / "trim-part.mp4"
+    clip.write_bytes(b"x")
+    (root / "trim-part_trim.part.mp4").write_bytes(b"x")
+    check(studio.trim_path(clip).name == "trim-part_trim_2.mp4",
+          "a part file did not reserve its trim name")
+    (root / "trim-part_trim_2.mp4").write_bytes(b"x")
+    check(studio.trim_path(clip).name == "trim-part_trim_3.mp4",
+          "a taken trim name was reused")
+    (root / "trim-part_trim_3.part.mp4").write_bytes(b"x")
+    check(studio.trim_path(clip).name == "trim-part_trim_4.mp4",
+          "a taken part name was reused")
+
+
 def test_missing_clip_mtime(root):
     missing = root / "already-gone.mp4"
     check(studio.file_mtime(missing) == 0.0,
@@ -3799,6 +3813,7 @@ def main():
              test_frame_size_caps, test_pillow_security_floor,
              test_trim, test_trim_failure_cleans_part,
              test_trim_rename_failure_keeps_output,
+             test_trim_path_skips_part_files,
              test_strip_cache, test_strip_frame_failures_keep_positions,
              test_corrupt_strip_cache_is_rebuilt,
              test_narrow_strip_cache_is_rebuilt,
