@@ -2762,8 +2762,8 @@ def test_capture_fps(root):
     original = recorder._display_hz
     try:
         recorder._display_hz = lambda: 240
-        check(recorder._capture_fps("hevc_nvenc") == 120,
-              "capture fps was not capped to 120")
+        check(recorder._capture_fps("hevc_nvenc") == recorder.RECORD_FPS,
+              "capture fps was not capped to RECORD_FPS")
         recorder._display_hz = lambda: 60
         check(recorder._capture_fps("hevc_nvenc") == 60,
               "a 60 Hz display was raised above its rate")
