@@ -3819,6 +3819,15 @@ def test_seek_bar_leave_clears_hover(root):
     seek.leaveEvent(QEvent(QEvent.Leave))
     check(not seek._hover, "leaving the seek bar kept its hover state")
 
+def test_timeline_zero_length_is_stable(root):
+    timeline = studio.TrimTimeline(0.0)
+    timeline.resize(300, 132)
+    timeline.set_range(1.0, 2.0)
+    check(timeline.start == 0.0 and timeline.end == 0.0,
+          "a zero-length timeline got a range")
+    check(timeline.pps() == 0.0, "a zero-length timeline got a scale")
+    check(timeline.view_span() == 0.0, "a zero-length timeline spans time")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3912,7 +3921,8 @@ def main():
              test_mux_skips_a_vanished_segment,
              test_seek_bar_zero_length,
              test_seek_bar_value_clamps,
-             test_seek_bar_leave_clears_hover]
+             test_seek_bar_leave_clears_hover,
+             test_timeline_zero_length_is_stable]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
