@@ -3961,6 +3961,14 @@ def test_manual_end_time_without_start(root):
     check(abs(end - (100.0 + recorder.MANUAL_START_LAG)) < 0.01,
           f"manual end used the wrong clock: {end}")
 
+def test_manual_end_time_with_start(root):
+    import recorder
+    clip = root / "started-clip.mp4"
+    clip.write_bytes(b"x")
+    end = recorder._manual_end_time(clip, 4.0, 100.0)
+    check(abs(end - (104.0 + recorder.MANUAL_START_LAG)) < 0.01,
+          f"a started clip ended at the wrong time: {end}")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -4069,7 +4077,8 @@ def main():
              test_replay_seconds_override,
              test_save_and_keep_segments,
              test_has_room,
-             test_manual_end_time_without_start]
+             test_manual_end_time_without_start,
+             test_manual_end_time_with_start]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
