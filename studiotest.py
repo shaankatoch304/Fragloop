@@ -3969,6 +3969,18 @@ def test_manual_end_time_with_start(root):
     check(abs(end - (104.0 + recorder.MANUAL_START_LAG)) < 0.01,
           f"a started clip ended at the wrong time: {end}")
 
+def test_bitrate_settled_respects_stop(root):
+    import recorder
+    original_rate = recorder._video_bitrate
+    recorder._video_bitrate = lambda: 80
+    recorder._buffer_stop.set()
+    try:
+        check(recorder._bitrate_settled(50, wait=5) is None,
+              "a stopping buffer accepted a new bitrate")
+    finally:
+        recorder._buffer_stop.clear()
+        recorder._video_bitrate = original_rate
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -4078,7 +4090,8 @@ def main():
              test_save_and_keep_segments,
              test_has_room,
              test_manual_end_time_without_start,
-             test_manual_end_time_with_start]
+             test_manual_end_time_with_start,
+             test_bitrate_settled_respects_stop]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
