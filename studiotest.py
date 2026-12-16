@@ -3906,6 +3906,13 @@ def test_build_strip_zero_duration(root):
                              size_fn=lambda path: (1920, 1080)) is None,
           "a zero-length clip got a filmstrip")
 
+def test_build_strip_zero_size(root):
+    clip = root / "zero-size.mp4"
+    clip.write_bytes(b"x")
+    check(studio.build_strip(clip, duration_fn=lambda path: 10.0,
+                             size_fn=lambda path: (0, 0)) is None,
+          "a clip without a picture got a filmstrip")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -4009,7 +4016,8 @@ def main():
              test_cache_names_missing_source,
              test_prune_thumb_cache_without_cache_dir,
              test_load_strip_too_narrow_sheet,
-             test_build_strip_zero_duration]
+             test_build_strip_zero_duration,
+             test_build_strip_zero_size]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
