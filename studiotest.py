@@ -3812,6 +3812,13 @@ def test_seek_bar_value_clamps(root):
     check(seek.start == 30.0 and seek.end == 30.0,
           "a backwards seek range was not ordered")
 
+def test_seek_bar_leave_clears_hover(root):
+    seek = studio.SeekBar(120.0)
+    seek.resize(400, 24)
+    seek._hover = True
+    seek.leaveEvent(QEvent(QEvent.Leave))
+    check(not seek._hover, "leaving the seek bar kept its hover state")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3904,7 +3911,8 @@ def main():
              test_replay_save_drops_a_vanished_segment,
              test_mux_skips_a_vanished_segment,
              test_seek_bar_zero_length,
-             test_seek_bar_value_clamps]
+             test_seek_bar_value_clamps,
+             test_seek_bar_leave_clears_hover]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
