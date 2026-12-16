@@ -3875,6 +3875,15 @@ def test_cache_names_missing_source(root):
     check(studio._cache_names(missing) == (),
           "a missing clip got cache names")
 
+def test_prune_thumb_cache_without_cache_dir(root):
+    original = (studio.THUMB_DIR, studio.CAPTURE_DIRS)
+    studio.THUMB_DIR = root / "absent-thumb-cache"
+    studio.CAPTURE_DIRS = ()
+    try:
+        studio.prune_thumb_cache()
+    finally:
+        studio.THUMB_DIR, studio.CAPTURE_DIRS = original
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3975,7 +3984,8 @@ def main():
              test_timeline_clear_without_split,
              test_preview_canvas_clears_image,
              test_cached_thumbnail_missing_source,
-             test_cache_names_missing_source]
+             test_cache_names_missing_source,
+             test_prune_thumb_cache_without_cache_dir]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
