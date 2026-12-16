@@ -3828,6 +3828,15 @@ def test_timeline_zero_length_is_stable(root):
     check(timeline.pps() == 0.0, "a zero-length timeline got a scale")
     check(timeline.view_span() == 0.0, "a zero-length timeline spans time")
 
+def test_timeline_keep_without_split(root):
+    timeline = studio.TrimTimeline(10.0)
+    seen = []
+    timeline.changed.connect(lambda a, b: seen.append((a, b)))
+    timeline.keep("left")
+    check(timeline.start == 0.0 and timeline.end == 10.0,
+          "keep changed a range that was not split")
+    check(not seen, "keep emitted a change without a split")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3922,7 +3931,8 @@ def main():
              test_seek_bar_zero_length,
              test_seek_bar_value_clamps,
              test_seek_bar_leave_clears_hover,
-             test_timeline_zero_length_is_stable]
+             test_timeline_zero_length_is_stable,
+             test_timeline_keep_without_split]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
