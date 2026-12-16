@@ -3854,6 +3854,17 @@ def test_timeline_clear_without_split(root):
           "clearing an absent split changed the range")
     check(not seen, "clearing an absent split emitted a change")
 
+def test_preview_canvas_clears_image(root):
+    canvas = studio.PreviewCanvas()
+    canvas.resize(120, 60)
+    canvas.set_image(None)
+    blank = canvas.grab().toImage()
+    check(not blank.isNull(), "an empty preview did not paint")
+    check(blank.pixelColor(10, 10).lightness() == 0,
+          "an empty preview was not black")
+    canvas.set_image(QImage(20, 10, QImage.Format_RGB32))
+    check(not canvas.grab().isNull(), "a preview image did not paint")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3951,7 +3962,8 @@ def main():
              test_timeline_zero_length_is_stable,
              test_timeline_keep_without_split,
              test_timeline_commit_without_split,
-             test_timeline_clear_without_split]
+             test_timeline_clear_without_split,
+             test_preview_canvas_clears_image]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
