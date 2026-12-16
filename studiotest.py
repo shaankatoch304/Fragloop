@@ -3798,6 +3798,20 @@ def test_seek_bar_zero_length(root):
     check(seek.value == 0.0, "a zero-length seek bar kept a value")
     check(not seek.grab().isNull(), "a zero-length seek bar did not paint")
 
+def test_seek_bar_value_clamps(root):
+    seek = studio.SeekBar(120.0)
+    seek.resize(400, 24)
+    seek.set_value(-5.0)
+    check(seek.value == 0.0, "a negative seek value was kept")
+    seek.set_value(500.0)
+    check(seek.value == 120.0, "a seek value past the end was kept")
+    seek.set_range(-5.0, 500.0)
+    check(seek.start == 0.0 and seek.end == 120.0,
+          "a seek range outside the clip was not clamped")
+    seek.set_range(30.0, 10.0)
+    check(seek.start == 30.0 and seek.end == 30.0,
+          "a backwards seek range was not ordered")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3889,7 +3903,8 @@ def main():
              test_screenshot_rename_failure_keeps_capture,
              test_replay_save_drops_a_vanished_segment,
              test_mux_skips_a_vanished_segment,
-             test_seek_bar_zero_length]
+             test_seek_bar_zero_length,
+             test_seek_bar_value_clamps]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
