@@ -3787,6 +3787,17 @@ def test_mux_skips_a_vanished_segment(root):
           f"the mux did not retry without the vanished segment: {seen!r}")
 
 
+def test_seek_bar_zero_length(root):
+    seek = studio.SeekBar(0.0)
+    seek.resize(200, 24)
+    hits = []
+    seek.seeked.connect(hits.append)
+    QTest.mouseClick(seek, Qt.LeftButton, pos=QPoint(100, 12))
+    check(not hits, "a zero-length seek bar emitted a seek")
+    seek.set_value(5.0)
+    check(seek.value == 0.0, "a zero-length seek bar kept a value")
+    check(not seek.grab().isNull(), "a zero-length seek bar did not paint")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3877,7 +3888,8 @@ def main():
              test_replay_save_avoids_existing_mkv,
              test_screenshot_rename_failure_keeps_capture,
              test_replay_save_drops_a_vanished_segment,
-             test_mux_skips_a_vanished_segment]
+             test_mux_skips_a_vanished_segment,
+             test_seek_bar_zero_length]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
