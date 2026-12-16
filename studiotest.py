@@ -3865,6 +3865,11 @@ def test_preview_canvas_clears_image(root):
     canvas.set_image(QImage(20, 10, QImage.Format_RGB32))
     check(not canvas.grab().isNull(), "a preview image did not paint")
 
+def test_cached_thumbnail_missing_source(root):
+    missing = root / "gone-thumb.mp4"
+    check(studio.cached_thumbnail(missing) is None,
+          "a missing clip got a cached thumbnail")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3963,7 +3968,8 @@ def main():
              test_timeline_keep_without_split,
              test_timeline_commit_without_split,
              test_timeline_clear_without_split,
-             test_preview_canvas_clears_image]
+             test_preview_canvas_clears_image,
+             test_cached_thumbnail_missing_source]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
