@@ -3952,6 +3952,15 @@ def test_has_room(root):
     finally:
         recorder.shutil.disk_usage = original
 
+def test_manual_end_time_without_start(root):
+    import recorder
+    clip = root / "manual-clip.mp4"
+    clip.write_bytes(b"x")
+    os.utime(clip, (100.0, 100.0))
+    end = recorder._manual_end_time(clip, 5.0, 0.0)
+    check(abs(end - (100.0 + recorder.MANUAL_START_LAG)) < 0.01,
+          f"manual end used the wrong clock: {end}")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -4059,7 +4068,8 @@ def main():
              test_build_strip_zero_size,
              test_replay_seconds_override,
              test_save_and_keep_segments,
-             test_has_room]
+             test_has_room,
+             test_manual_end_time_without_start]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
