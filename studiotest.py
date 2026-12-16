@@ -3913,6 +3913,16 @@ def test_build_strip_zero_size(root):
                              size_fn=lambda path: (0, 0)) is None,
           "a clip without a picture got a filmstrip")
 
+def test_replay_seconds_override(root):
+    import recorder
+    original = recorder.REPLAY_SECONDS_OVERRIDE
+    recorder.REPLAY_SECONDS_OVERRIDE = 120
+    try:
+        check(recorder._replay_seconds() == 120,
+              "the replay override was ignored")
+    finally:
+        recorder.REPLAY_SECONDS_OVERRIDE = original
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -4017,7 +4027,8 @@ def main():
              test_prune_thumb_cache_without_cache_dir,
              test_load_strip_too_narrow_sheet,
              test_build_strip_zero_duration,
-             test_build_strip_zero_size]
+             test_build_strip_zero_size,
+             test_replay_seconds_override]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
