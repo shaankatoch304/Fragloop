@@ -3923,6 +3923,18 @@ def test_replay_seconds_override(root):
     finally:
         recorder.REPLAY_SECONDS_OVERRIDE = original
 
+def test_save_and_keep_segments(root):
+    import recorder
+    original = recorder.REPLAY_SECONDS_OVERRIDE
+    recorder.REPLAY_SECONDS_OVERRIDE = 120
+    try:
+        check(recorder._save_segments() == 61,
+              "the save segment count is wrong")
+        check(recorder._keep_segments() == 66,
+              "the kept segment count is wrong")
+    finally:
+        recorder.REPLAY_SECONDS_OVERRIDE = original
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -4028,7 +4040,8 @@ def main():
              test_load_strip_too_narrow_sheet,
              test_build_strip_zero_duration,
              test_build_strip_zero_size,
-             test_replay_seconds_override]
+             test_replay_seconds_override,
+             test_save_and_keep_segments]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
