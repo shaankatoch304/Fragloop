@@ -3845,6 +3845,15 @@ def test_timeline_commit_without_split(root):
     check(timeline.split_at is None and not seen,
           "committing without a split did something")
 
+def test_timeline_clear_without_split(root):
+    timeline = studio.TrimTimeline(10.0)
+    seen = []
+    timeline.changed.connect(lambda a, b: seen.append((a, b)))
+    timeline.clear_split()
+    check(timeline.start == 0.0 and timeline.end == 10.0,
+          "clearing an absent split changed the range")
+    check(not seen, "clearing an absent split emitted a change")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3941,7 +3950,8 @@ def main():
              test_seek_bar_leave_clears_hover,
              test_timeline_zero_length_is_stable,
              test_timeline_keep_without_split,
-             test_timeline_commit_without_split]
+             test_timeline_commit_without_split,
+             test_timeline_clear_without_split]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
