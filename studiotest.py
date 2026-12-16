@@ -3935,6 +3935,23 @@ def test_save_and_keep_segments(root):
     finally:
         recorder.REPLAY_SECONDS_OVERRIDE = original
 
+def test_has_room(root):
+    import recorder
+    original = recorder.shutil.disk_usage
+    try:
+        recorder.shutil.disk_usage = lambda folder: SimpleNamespace(free=10)
+        check(recorder._has_room(root, 10), "exact free space was refused")
+        check(not recorder._has_room(root, 11), "a full disk was allowed")
+
+        def unknown(folder):
+            raise OSError("no disk stats")
+
+        recorder.shutil.disk_usage = unknown
+        check(recorder._has_room(root, 10),
+              "unknown free space blocked a save")
+    finally:
+        recorder.shutil.disk_usage = original
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -4041,7 +4058,8 @@ def main():
              test_build_strip_zero_duration,
              test_build_strip_zero_size,
              test_replay_seconds_override,
-             test_save_and_keep_segments]
+             test_save_and_keep_segments,
+             test_has_room]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
