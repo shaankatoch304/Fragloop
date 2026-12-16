@@ -3884,6 +3884,21 @@ def test_prune_thumb_cache_without_cache_dir(root):
     finally:
         studio.THUMB_DIR, studio.CAPTURE_DIRS = original
 
+def test_load_strip_too_narrow_sheet(root):
+    clip = root / "thin-strip.mp4"
+    clip.write_bytes(b"x")
+    dest = studio.strip_cache_path(clip)
+    check(dest is not None, "a real clip got no strip cache path")
+    studio.THUMB_DIR.mkdir(parents=True, exist_ok=True)
+    sheet = QImage(1, 1, QImage.Format_RGB32)
+    sheet.fill(0x2a3340)
+    check(sheet.save(str(dest)), "could not write a thin strip")
+    try:
+        check(studio.load_strip(clip) == [],
+              "a too-narrow strip produced frames")
+    finally:
+        dest.unlink(missing_ok=True)
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3985,7 +4000,8 @@ def main():
              test_preview_canvas_clears_image,
              test_cached_thumbnail_missing_source,
              test_cache_names_missing_source,
-             test_prune_thumb_cache_without_cache_dir]
+             test_prune_thumb_cache_without_cache_dir,
+             test_load_strip_too_narrow_sheet]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
