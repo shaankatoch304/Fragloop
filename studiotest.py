@@ -3899,6 +3899,13 @@ def test_load_strip_too_narrow_sheet(root):
     finally:
         dest.unlink(missing_ok=True)
 
+def test_build_strip_zero_duration(root):
+    clip = root / "zero-duration.mp4"
+    clip.write_bytes(b"x")
+    check(studio.build_strip(clip, duration_fn=lambda path: 0.0,
+                             size_fn=lambda path: (1920, 1080)) is None,
+          "a zero-length clip got a filmstrip")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -4001,7 +4008,8 @@ def main():
              test_cached_thumbnail_missing_source,
              test_cache_names_missing_source,
              test_prune_thumb_cache_without_cache_dir,
-             test_load_strip_too_narrow_sheet]
+             test_load_strip_too_narrow_sheet,
+             test_build_strip_zero_duration]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
