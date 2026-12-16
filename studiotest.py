@@ -3870,6 +3870,11 @@ def test_cached_thumbnail_missing_source(root):
     check(studio.cached_thumbnail(missing) is None,
           "a missing clip got a cached thumbnail")
 
+def test_cache_names_missing_source(root):
+    missing = root / "gone-cache.mp4"
+    check(studio._cache_names(missing) == (),
+          "a missing clip got cache names")
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -3969,7 +3974,8 @@ def main():
              test_timeline_commit_without_split,
              test_timeline_clear_without_split,
              test_preview_canvas_clears_image,
-             test_cached_thumbnail_missing_source]
+             test_cached_thumbnail_missing_source,
+             test_cache_names_missing_source]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
