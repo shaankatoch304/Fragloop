@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Trimmed clips now use a constant frame rate at the source's frame rate.
+  `-ss` with passthrough timing bunched frames into bursts on recordings with
+  millisecond-rounded timestamps, making the video stutter against the audio.
 - Capture now tops out at 75 fps instead of 120: still above 60 for smooth
   motion, without the duplicate frames and NVENC load of the higher cap.
   Software HEVC stays at 60 fps.

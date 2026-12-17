@@ -2374,6 +2374,8 @@ def test_trim(root):
           f"trim video encoder {args!r}")
     check(args[args.index("-c:a") + 1] == "aac",
           f"trim audio encoder {args!r}")
+    check(args[args.index("-fps_mode") + 1] == "cfr",
+          f"trim must resample to the frame grid, not bunch frames: {args!r}")
     check("hvc1" in args, "HEVC trim lost the QuickTime tag")
     check(args.index("-protocol_whitelist") < args.index("-i"),
           "trim did not restrict the input protocols before opening it")

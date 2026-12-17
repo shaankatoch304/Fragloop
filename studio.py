@@ -448,7 +448,10 @@ def trim_args(src, start, end, out, codec="hevc", encoder="libx265", mbps=80):
     # Copying the audio would keep its own edit-list pre-roll and desync it
     # from the fresh video; one AAC pass at 192k is inaudible.
     args += ["-c:a", "aac", "-b:a", "192k", "-ac", "2",
-             "-fps_mode", "passthrough", str(out)]
+             # passthrough keeps the recordings' millisecond-rounded stamps,
+             # which ffmpeg bunches into bursts after -ss so video stutters
+             # against smooth audio; cfr restores the source frame grid.
+             "-fps_mode", "cfr", str(out)]
     return args
 
 
