@@ -3201,6 +3201,100 @@ def test_pcm_tail(root):
         recorder.BUFFER_DIR = original
 
 
+def test_loopback_follows_current_endpoint(root):
+    import recorder
+
+    class FakePa:
+        def get_host_api_info_by_type(self, _):
+            return {"defaultOutputDevice": 8}
+
+        def get_device_info_by_index(self, _):
+            return {"name": "Headphones (JBL Tune 720BT)",
+                    "isLoopbackDevice": False}
+
+        def get_loopback_device_info_generator(self):
+            yield {"name": "Headphones (JBL Tune 720BT) [Loopback]",
+                   "index": 11}
+            yield {"name": "Speakers (Realtek(R) Audio) [Loopback]",
+                   "index": 10}
+
+    dev = recorder._loopback_device(FakePa(), "Speakers (Realtek(R) Audio)")
+    check(dev["index"] == 10,
+          "a stale PortAudio default output picked the old loopback")
+    dev = recorder._loopback_device(FakePa())
+    check(dev["index"] == 11, "the default loopback fallback broke")
+
+
+def test_buffer_audio_reopens_a_silent_stream(root):
+    import recorder
+    original = (recorder._audio_state, recorder._buf_audio_stop,
+                recorder._buf_audio_open, recorder._buf_audio_close,
+                recorder._default_output_info, recorder._log,
+                recorder._buf_audio_fh, recorder.AUDIO_WATCH_SECONDS,
+                recorder.AUDIO_STALL_TICKS, recorder.AUDIO_REOPEN_SECONDS)
+    st = {"pa": None, "stream": None, "dev": None, "rate": 48000,
+          "ch": 2, "t0": 0.0, "frames": 0, "cb_bytes": 0}
+    stop = threading.Event()
+    calls = {"open": 0}
+    endpoint = {"name": "Speakers (Realtek(R) Audio)", "peak": 0.5}
+    logs = []
+
+    def fake_open():
+        calls["open"] += 1
+        st["stream"] = object()
+        st["dev"] = {"name": "Speakers (Realtek(R) Audio) [Loopback]"}
+        return st["dev"]
+
+    def fake_close():
+        st["stream"] = None
+
+    recorder._audio_state = st
+    recorder._buf_audio_stop = stop
+    recorder._buf_audio_open = fake_open
+    recorder._buf_audio_close = fake_close
+    recorder._default_output_info = lambda: (endpoint["name"],
+                                             endpoint["peak"])
+    recorder._log = logs.append
+    recorder._buf_audio_fh = None
+    recorder.AUDIO_WATCH_SECONDS = 0.01
+    recorder.AUDIO_STALL_TICKS = 2
+    recorder.AUDIO_REOPEN_SECONDS = 10
+    thread = threading.Thread(target=recorder._buffer_audio_loop, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 2
+        while calls["open"] < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        check(calls["open"] >= 2,
+              "a loopback stream silent while playing was not reopened")
+        check(any("silent while playing" in line for line in logs),
+              f"the silent-stream reopen was not logged: {logs!r}")
+
+        endpoint["peak"] = 0.0
+        opened = calls["open"]
+        time.sleep(0.25)
+        check(calls["open"] == opened,
+              "a silent endpoint (nothing playing) was reopened")
+
+        endpoint["peak"] = 0.5
+        opened = calls["open"]
+        st["cb_bytes"] += 1000
+        deadline = time.monotonic() + 0.3
+        while time.monotonic() < deadline:
+            st["cb_bytes"] += 100
+            time.sleep(0.01)
+        check(calls["open"] == opened,
+              "a stream delivering audio while playing was reopened")
+    finally:
+        stop.set()
+        thread.join(2)
+        (recorder._audio_state, recorder._buf_audio_stop,
+         recorder._buf_audio_open, recorder._buf_audio_close,
+         recorder._default_output_info, recorder._log,
+         recorder._buf_audio_fh, recorder.AUDIO_WATCH_SECONDS,
+         recorder.AUDIO_STALL_TICKS, recorder.AUDIO_REOPEN_SECONDS) = original
+
+
 def test_audio_cut_ranges(root):
     import recorder
     data = bytes(range(20))
@@ -4325,6 +4419,8 @@ def main():
              test_closed_segments, test_segment_durations,
              test_probe_duration_rejects_invalid,
              test_audio_args, test_pcm_tail, test_audio_cut_ranges,
+             test_loopback_follows_current_endpoint,
+             test_buffer_audio_reopens_a_silent_stream,
              test_record_audio_cut,
              test_pcm_tail_cuts, test_pcm_tail_long_cut,
              test_mic_tail_ignores_the_previous_session,

@@ -278,6 +278,14 @@ AUDIO_SYNC_BY_DEVICE = {"JBL": -0.084, "Realtek": -0.025}
 # Manual (Alt+G) files close differently; Bluetooth needed its own value.
 AUDIO_MANUAL_SYNC_BY_DEVICE = {"JBL": 0.088}
 AUDIO_SYNC_SECONDS = -0.025    # fallback when the endpoint is unknown
+# A loopback stream can answer the device switch but stay silent for good,
+# blocking loopback capture for every other app too. The endpoint's own peak
+# meter shows when sound is playing, so a stream that delivers nothing while
+# the endpoint is loud gets torn down and reopened.
+AUDIO_WATCH_SECONDS = 1        # how often the output endpoint is checked
+AUDIO_STALL_TICKS = 2          # playing seconds with no captured audio -> reopen
+AUDIO_REOPEN_SECONDS = 10      # backoff between stream rebuild attempts
+AUDIO_PEAK_EPS = 1e-5          # endpoint peak that counts as playing
 # Microphones report later than loopback and vary by endpoint. This is a
 # starting point; the per-device table above also applies to mic names.
 MIC_SYNC_SECONDS = -0.05
@@ -374,7 +382,15 @@ def _log(text):
         pass
 
 
-def _loopback_device(pa):
+def _loopback_device(pa, name=None):
+    # PortAudio's device list is built once per Pa_Initialize and can still
+    # name the old default output after a switch. The endpoint Windows reports
+    # now wins, so a reopened stream never lands on the stale device.
+    if name:
+        loop = next((d for d in pa.get_loopback_device_info_generator()
+                     if name in d["name"]), None)
+        if loop:
+            return loop
     wasapi = pa.get_host_api_info_by_type(pyaudio.paWASAPI)
     dev = pa.get_device_info_by_index(wasapi["defaultOutputDevice"])
     if not dev.get("isLoopbackDevice"):
@@ -385,18 +401,36 @@ def _loopback_device(pa):
     return dev
 
 
-def _default_output_name():
-    """Windows' current default playback endpoint.
+class _IAudioMeterInformation(comtypes.IUnknown):
+    _iid_ = comtypes.GUID("{C02216F6-8C67-4B5B-9D00-D008E73E0064}")
+    _methods_ = [
+        comtypes.COMMETHOD([], comtypes.HRESULT, "GetPeakValue",
+                           (["out"], ctypes.POINTER(ctypes.c_float),
+                            "pfPeak")),
+    ]
+
+
+def _default_output_info():
+    """Windows' current default playback endpoint: (friendly name, peak).
 
     PortAudio caches the default device while any PyAudio instance is alive,
-    so the fresh instance in _default_loopback() kept reporting the old one
-    and audio stayed on a silent endpoint after switching to headphones.
+    so the fresh instance in _buf_audio_open() is what makes a switch take
+    effect. The endpoint peak tells a quiet endpoint apart from a dead
+    loopback stream: WASAPI sends no packets while silent, so receiving
+    nothing is only a fault when the endpoint is actually playing.
     """
+    name, peak = None, 0.0
     try:
         comtypes.CoInitialize()
-        return AudioUtilities.GetSpeakers().FriendlyName
+        sp = AudioUtilities.GetSpeakers()
+        name = sp.FriendlyName
+        meter = sp._dev.Activate(_IAudioMeterInformation._iid_,
+                                 comtypes.CLSCTX_ALL, None)
+        peak = float(meter.QueryInterface(_IAudioMeterInformation)
+                     .GetPeakValue())
     except Exception:
-        return None
+        pass
+    return name, peak
 
 
 def _audio_loop():
@@ -424,7 +458,7 @@ def _audio_loop():
 
     try:
         pa = pyaudio.PyAudio()
-        dev = _loopback_device(pa)
+        dev = _loopback_device(pa, _default_output_info()[0])
         channels = int(dev["maxInputChannels"])
         rate = int(dev["defaultSampleRate"])
         frame_bytes = channels * 2
@@ -476,7 +510,7 @@ def _audio_loop():
 
 
 _audio_state = {"pa": None, "stream": None, "dev": None, "rate": 48000,
-                "ch": 2, "t0": 0.0, "frames": 0}
+                "ch": 2, "t0": 0.0, "frames": 0, "cb_bytes": 0}
 
 
 def _pcm_pad(fh, st):
@@ -524,6 +558,7 @@ def _buf_audio_cb(in_data, frame_count, time_info, status):
             _buf_audio_pad()
             _buf_audio_fh.write(in_data)
             st["frames"] += len(in_data) // (st["ch"] * 2)
+            st["cb_bytes"] = st.get("cb_bytes", 0) + len(in_data)
             if st["frames"] >= st["rate"] * AUDIO_ROTATE_SECONDS:
                 _buf_audio_new_file()
         except Exception:
@@ -556,7 +591,7 @@ def _buf_audio_open():
     with _pa_lock:
         _buf_audio_close()
         st["pa"] = pyaudio.PyAudio()
-        dev = _loopback_device(st["pa"])
+        dev = _loopback_device(st["pa"], _default_output_info()[0])
         rate, ch = int(dev["defaultSampleRate"]), int(dev["maxInputChannels"])
         with _buf_audio_lock:
             same = (_buf_audio_fh is not None
@@ -599,7 +634,8 @@ def _buffer_audio_loop():
     """
     global _buf_audio_fh
     st = _audio_state
-    last_check = 0.0
+    last_check = last_reopen = 0.0
+    stalled = cb_seen = 0
     try:
         comtypes.CoInitialize()
     except Exception:
@@ -609,6 +645,8 @@ def _buffer_audio_loop():
             if st["stream"] is None:
                 dev = _buf_audio_open()
                 _log(f"buffer audio started: {dev['name']}")
+                stalled = 0
+                cb_seen = st.get("cb_bytes", 0)
             time.sleep(0.05)
             with _buf_audio_lock:
                 _buf_audio_pad()
@@ -625,13 +663,33 @@ def _buffer_audio_loop():
             now = time.monotonic()
             # Follow the Windows default output when the user switches
             # speakers/headphones; otherwise loopback stays on the old device.
-            if now - last_check >= 5:
+            if now - last_check >= AUDIO_WATCH_SECONDS:
                 last_check = now
-                current = _default_output_name()
+                current, peak = _default_output_info()
+                grew = st.get("cb_bytes", 0) > cb_seen
+                cb_seen = st.get("cb_bytes", 0)
                 if current and current not in st["dev"]["name"]:
                     _log(f"buffer audio switched: {st['dev']['name']} -> "
                          f"{current}")
                     _buf_audio_open()
+                    last_reopen = 0.0
+                    stalled = 0
+                    cb_seen = st.get("cb_bytes", 0)
+                else:
+                    if grew or peak <= AUDIO_PEAK_EPS:
+                        stalled = 0
+                    else:
+                        stalled += 1
+                    if (stalled >= AUDIO_STALL_TICKS
+                            and now - last_reopen >= AUDIO_REOPEN_SECONDS):
+                        dev = _buf_audio_open()
+                        _log("buffer audio silent while playing; reopened "
+                             f"{dev['name']}")
+                        last_reopen = now
+                        stalled = 0
+                        cb_seen = st.get("cb_bytes", 0)
+                    elif grew:
+                        last_reopen = 0.0
         except Exception as e:
             _log(f"buffer audio error: {e!r}")
             _buf_audio_close()

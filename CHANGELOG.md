@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.11 - 2026-12-18
+
+- Saved replays no longer lose system audio after switching playback devices.
+  The loopback capture now follows the current Windows default output, checks
+  the endpoint's peak meter while no audio arrives, and automatically reopens
+  a stream that stays silent while sound is actually playing. Manual
+  recordings that reuse the buffer audio are fixed by the same change.
+
 ## 0.4.10 - 2026-12-18
 
 - Dragging the window by its header now moves freely and smoothly: the drag
