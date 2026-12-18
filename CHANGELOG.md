@@ -1,7 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.4.9 - 2026-12-18
 
+- Minimize now works while the app fills the screen, and a saved maximized
+  window no longer reopens covering the taskbar or stuck in a full-screen
+  state. Maximizing fills the work area without hiding the taskbar, restoring
+  returns to the previous size, and restored windows can be resized again by
+  dragging any edge or corner. `Win+Up` native maximize folds into the same
+  mode instead of trapping the window.
+- The close button is now a clear cross instead of a red dot that looked like
+  a record indicator. Recording rows use a softer tint without the redundant
+  icon badge, empty-library text is easier to read, the window border is a
+  touch stronger, and the Preferences footer clears the bottom edge.
 - Trimmed clips now use a constant frame rate at the source's frame rate.
   `-ss` with passthrough timing bunched frames into bursts on recordings with
   millisecond-rounded timestamps, making the video stutter against the audio.

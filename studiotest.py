@@ -8,16 +8,18 @@ import tempfile
 import threading
 import time
 import wave
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (QAbstractAnimation, QEvent, QObject, QPoint,
-                            QPointF, Qt, Slot)
+                            QPointF, QRect, QSettings, Qt, Slot)
 from PySide6.QtGui import QImage, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import (QApplication, QLabel, QMainWindow, QPushButton,
+                               QWidget)
 
 import studio
 
@@ -462,6 +464,192 @@ def test_corrupt_geometry_is_ignored(root):
           "a valid saved geometry was rejected")
     check(not studio.restore_geometry(window, QByteArray()),
           "an empty saved geometry was accepted")
+
+
+@contextmanager
+def sandboxed_studio(root, name, saved_geometry=None):
+    """A real Studio window with temp folders and its own settings file."""
+    base = root / name
+    base.mkdir()
+    saved = {key: getattr(studio, key) for key in (
+        "OUT_DIR", "SHOT_DIR", "REPLAY_DIR", "RECORD_DIR", "LEGACY_DIR",
+        "CAPTURE_DIRS", "THUMB_DIR", "BUFFER_DIR", "QSettings")}
+    out = base / "out"
+    shot, replay, record = (out / "Screenshots", out / "Replay Buffer",
+                            out / "Recordings")
+    legacy = base / "legacy"
+    ini = base / "prefs.ini"
+    real_settings = saved["QSettings"]
+    studio.OUT_DIR = out
+    studio.SHOT_DIR, studio.REPLAY_DIR, studio.RECORD_DIR = shot, replay, record
+    studio.LEGACY_DIR = legacy
+    studio.CAPTURE_DIRS = (shot, replay, record, legacy)
+    studio.THUMB_DIR = base / "thumbs"
+    studio.BUFFER_DIR = base / "buffer"
+    studio.QSettings = lambda *args: real_settings(
+        str(ini), real_settings.IniFormat)
+    if saved_geometry is not None:
+        settings = real_settings(str(ini), real_settings.IniFormat)
+        settings.clear()
+        settings.setValue("geometry", saved_geometry)
+        settings.sync()
+    win = None
+    try:
+        win = studio.Studio()
+        yield win
+    finally:
+        if win is not None:
+            win.close()
+            win.deleteLater()
+            app.processEvents()
+        for key, value in saved.items():
+            setattr(studio, key, value)
+
+
+def send_mouse(widget, kind, local, button, buttons):
+    gp = widget.mapToGlobal(local)
+    event = QMouseEvent(kind, QPointF(local), QPointF(gp), button, buttons,
+                        Qt.NoModifier)
+    app.sendEvent(widget, event)
+    app.processEvents()
+
+
+def test_window_maximize_and_minimize(root):
+    with sandboxed_studio(root, "win-max") as win:
+        area = win.screen().availableGeometry()
+        start = QRect(area.left() + 20, area.top() + 30, 760, 520)
+        check(start.width() < area.width() - 32
+              and start.height() < area.height() - 32,
+              f"screen {area} is too small for the window test")
+        win.setGeometry(start)
+        win.show()
+        win._last_windowed = start
+        app.processEvents()
+        check(win.geometry() == start, f"windowed geometry {win.geometry()}")
+        check(win.max_btn.toolTip() == "Maximize", "window started maximized")
+        check(win._edge_at(QPoint(2, 2)) == (Qt.LeftEdge | Qt.TopEdge),
+              "windowed corner has no resize edges")
+        win.toggle_max()
+        app.processEvents()
+        check(win.geometry() == area,
+              f"maximized geometry {win.geometry()} != work area {area}")
+        check(not win.isMaximized() and not win.isFullScreen(),
+              "maximize used Qt's native fullscreen-like state")
+        check(win._fills_screen() and win.max_btn.toolTip() == "Restore",
+              "maximized window did not report its restore state")
+        check(not win._edge_at(QPoint(2, 2)),
+              "maximized corner stays resizable")
+        check(not win._edge_at(QPoint(win.width() - 2, win.height() - 2)),
+              "maximized corner stays resizable")
+        mini = [b for b in win.findChildren(QPushButton)
+                if b.accessibleName() == "Minimize"]
+        check(len(mini) == 1, "minimize button missing")
+        QTest.mouseClick(mini[0], Qt.LeftButton)
+        check(wait_for(lambda: win.isMinimized()), "minimize did nothing")
+        held = win.geometry()
+        win._fit_on_screen(QRect(area.left(), area.top(), 100, 100))
+        win._remember_windowed()
+        check(win.geometry() == held, "geometry moved while minimized")
+        check(not win._edge_at(QPoint(2, 2)), "minimized edge is resizable")
+        win.showNormal()
+        app.processEvents()
+        check(not win.isMinimized(), "window did not restore from minimize")
+        check(win.geometry() == area,
+              f"restored geometry {win.geometry()} lost the work area")
+        QTest.mouseClick(win.max_btn, Qt.LeftButton)
+        app.processEvents()
+        check(win.geometry() == start,
+              f"restore geometry {win.geometry()} != {start}")
+        check(win.max_btn.toolTip() == "Maximize", "restore tip not updated")
+        check(win._edge_at(QPoint(2, 2)) == (Qt.LeftEdge | Qt.TopEdge),
+              "restored window cannot resize from its edges")
+        # Win+Up and taskbar menus can still ask Qt to maximize natively.
+        win.showMaximized()
+        check(wait_for(lambda: win._fills_screen() and not win.isMaximized()
+                       and not win.isFullScreen()),
+              "native maximize was not folded into the work area")
+        check(win.max_btn.toolTip() == "Restore",
+              "native maximize did not show Restore")
+
+
+def test_window_edge_drag_resize(root):
+    with sandboxed_studio(root, "win-resize") as win:
+        area = win.screen().availableGeometry()
+        win.setGeometry(area.left() + 10, area.top() + 10, 780, 580)
+        win.show()
+        app.processEvents()
+        right = QPoint(win.width() - 3, win.height() // 2)
+        send_mouse(win.root, QEvent.MouseMove, right, Qt.NoButton,
+                   Qt.NoButton)
+        check(win.cursor().shape() == Qt.SizeHorCursor,
+              f"edge cursor {win.cursor().shape()}")
+        send_mouse(win.root, QEvent.MouseButtonPress, right, Qt.LeftButton,
+                   Qt.LeftButton)
+        check(win._resize_grab is not None,
+              "edge press did not start a resize")
+        moved = right + QPoint(-15, 0)
+        send_mouse(win.root, QEvent.MouseMove, moved, Qt.NoButton,
+                   Qt.LeftButton)
+        check(win.width() == 765, f"right edge drag width {win.width()}")
+        send_mouse(win.root, QEvent.MouseButtonRelease, moved, Qt.LeftButton,
+                   Qt.NoButton)
+        check(win._resize_grab is None, "resize grab survived the release")
+        corner = QPoint(win.width() - 3, win.height() - 3)
+        check(win._edge_at(corner) == (Qt.RightEdge | Qt.BottomEdge),
+              f"corner edges {win._edge_at(corner)}")
+        send_mouse(win.root, QEvent.MouseButtonPress, corner, Qt.LeftButton,
+                   Qt.LeftButton)
+        moved = corner + QPoint(-15, -15)
+        send_mouse(win.root, QEvent.MouseMove, moved, Qt.NoButton,
+                   Qt.LeftButton)
+        send_mouse(win.root, QEvent.MouseButtonRelease, moved, Qt.LeftButton,
+                   Qt.NoButton)
+        check(win.width() == win.minimumWidth(),
+              f"corner drag width {win.width()} not clamped")
+        check(win.height() == 565, f"corner drag height {win.height()}")
+        win.toggle_max()
+        app.processEvents()
+        right = QPoint(win.width() - 3, win.height() // 2)
+        send_mouse(win.root, QEvent.MouseMove, right, Qt.NoButton,
+                   Qt.NoButton)
+        send_mouse(win.root, QEvent.MouseButtonPress, right, Qt.LeftButton,
+                   Qt.LeftButton)
+        check(win._resize_grab is None, "maximized window started a resize")
+        check(win.geometry() == area, "maximized window moved on edge press")
+
+
+def test_window_restores_maximized_save(root):
+    probe = QMainWindow()
+    probe.setWindowFlags(probe.windowFlags() | Qt.FramelessWindowHint)
+    probe.setAttribute(Qt.WA_TranslucentBackground, True)
+    normal = QRect(30, 40, 760, 520)
+    probe.setGeometry(normal)
+    probe.show()
+    probe.showMaximized()
+    app.processEvents()
+    check(probe.isMaximized(), "probe did not maximize")
+    blob = probe.saveGeometry()
+    probe.close()
+    probe.deleteLater()
+    app.processEvents()
+    with sandboxed_studio(root, "win-restore", blob) as win:
+        area = win.screen().availableGeometry()
+        check(win.windowState() == Qt.WindowNoState,
+              f"restored state {win.windowState()}")
+        check(not win.isMaximized() and not win.isFullScreen(),
+              "restored a native maximize state")
+        check(win.geometry() == area,
+              f"maximized save opened at {win.geometry()}, not {area}")
+        check(win.max_btn.toolTip() == "Restore",
+              "maximized save did not show Restore")
+        win.show()
+        app.processEvents()
+        win.toggle_max()
+        app.processEvents()
+        check(win.geometry() == normal,
+              f"restore gave {win.geometry()}, want {normal}")
+        check(win.windowState() == Qt.WindowNoState,
+              f"restored state {win.windowState()}")
 
 
 def test_thumbnail_failure_not_cached(root):
@@ -4008,6 +4196,9 @@ def main():
              test_short_clip_thumbnail_seek,
              test_missing_strip_source,
              test_corrupt_geometry_is_ignored,
+             test_window_maximize_and_minimize,
+             test_window_edge_drag_resize,
+             test_window_restores_maximized_save,
              test_pending_context_menu, test_keyboard_open,
              test_keyboard_delete, test_copy_path,
              test_row_selection, test_bulk_delete_selected,

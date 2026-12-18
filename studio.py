@@ -48,7 +48,7 @@ BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 THUMB_W, THUMB_H = 148, 84
 STRIP_FRAMES = 12
 STRIP_WIDTH = 260
-APP_VERSION = "0.4.8"
+APP_VERSION = "0.4.9"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
@@ -64,7 +64,7 @@ QSS = """
 QMainWindow { background: transparent; }
 QWidget#root {
     background: rgba(11, 13, 17, 0.95);
-    border: 1px solid rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.10);
     border-radius: 18px;
 }
 QLabel#title { color: #eef1f6; font-family: "Segoe UI"; font-size: 21px; font-weight: 600; }
@@ -75,7 +75,9 @@ QPushButton#winbtn, QPushButton#winbtnClose {
     border-radius: 10px; font-family: "Segoe UI"; font-size: 18px;
 }
 QPushButton#winbtn:hover { background: #1a1f29; color: #eef1f6; }
-QPushButton#winbtnClose:hover { background: #3a1a20; color: #ff8a95; }
+QPushButton#winbtn:pressed { background: #141820; }
+QPushButton#winbtnClose:hover { background: #3a1a20; }
+QPushButton#winbtnClose:pressed { background: #2a1418; }
 QWidget#prefs {
     background: #0b0d11; border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 18px;
@@ -191,34 +193,19 @@ QWidget#shotWash {
 }
 QWidget#bufferWash {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 rgba(200, 148, 255, 0.179),
-        stop:0.55 rgba(172, 112, 255, 0.101),
-        stop:1 rgba(224, 180, 255, 0.146));
-    border: 1px solid rgba(206, 158, 255, 0.32);
+        stop:0 rgba(200, 148, 255, 0.125),
+        stop:0.55 rgba(172, 112, 255, 0.065),
+        stop:1 rgba(224, 180, 255, 0.095));
+    border: 1px solid rgba(206, 158, 255, 0.24);
     border-radius: 16px;
 }
 QWidget#recordWash {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 rgba(255, 64, 64, 0.179),
-        stop:0.55 rgba(232, 32, 32, 0.101),
-        stop:1 rgba(255, 112, 112, 0.146));
-    border: 1px solid rgba(255, 84, 84, 0.32);
+        stop:0 rgba(255, 72, 72, 0.13),
+        stop:0.55 rgba(232, 40, 40, 0.06),
+        stop:1 rgba(255, 112, 112, 0.09));
+    border: 1px solid rgba(255, 96, 96, 0.23);
     border-radius: 16px;
-}
-QLabel#shotBadge {
-    background: rgba(255, 214, 140, 0.13);
-    border: 1px solid rgba(255, 214, 140, 0.22);
-    border-radius: 6px;
-}
-QLabel#bufferBadge {
-    background: rgba(200, 148, 255, 0.179);
-    border: 1px solid rgba(200, 148, 255, 0.30);
-    border-radius: 6px;
-}
-QLabel#recordBadge {
-    background: rgba(255, 64, 64, 0.179);
-    border: 1px solid rgba(255, 64, 64, 0.30);
-    border-radius: 6px;
 }
 QLabel#shotTag, QLabel#bufferTag, QLabel#recordTag {
     font-family: "Segoe UI"; font-size: 11px; font-weight: 600;
@@ -238,7 +225,7 @@ QLabel#recordTag {
 }
 QLabel#clipName { color: #e6e9f0; font-family: "Segoe UI"; font-size: 13px; font-weight: 600; }
 QLabel#clipMeta { color: #79829a; font-family: "Segoe UI"; font-size: 11px; }
-QLabel#emptyTitle { color: #4f586b; font-family: "Segoe UI"; font-size: 15px; font-weight: 600; }
+QLabel#emptyTitle { color: #8a93a6; font-family: "Segoe UI"; font-size: 15px; font-weight: 600; }
 QLabel#emptyHint { color: #6f7789; font-family: "Segoe UI"; font-size: 12px; }
 QLabel#version { color: #6f7789; font-family: "Segoe UI"; font-size: 11px; }
 QScrollBar:vertical { background: transparent; width: 8px; }
@@ -1120,7 +1107,7 @@ class Panel(QWidget):
     def set_alpha(self, percent):
         self.setStyleSheet(
             f"QWidget#root {{ background: rgba(11, 13, 17, {percent / 100:.2f});"
-            " border: 1px solid rgba(255, 255, 255, 0.07);"
+            " border: 1px solid rgba(255, 255, 255, 0.10);"
             " border-radius: 18px; }")
 
     def set_grain(self, on):
@@ -1155,8 +1142,9 @@ class Header(QWidget):
             self._grab = event.globalPosition().toPoint() - self._window.pos()
 
     def mouseMoveEvent(self, event):
+        filled = getattr(self._window, "_fills_screen", lambda: False)
         if (self._grab is not None and event.buttons() & Qt.LeftButton
-                and not self._window.isMaximized()):
+                and not self._window.isMaximized() and not filled()):
             self._window.move(event.globalPosition().toPoint() - self._grab)
 
     def mouseReleaseEvent(self, event):
@@ -1206,9 +1194,9 @@ class Check(QCheckBox):
 
 
 class CloseDot(QPushButton):
-    """Close control drawn as a record dot, like the app mark."""
+    """Close control with a drawn cross, matching the other window buttons."""
 
-    def __init__(self, parent=None, color="#ff4d5e", hover="#ff8a95"):
+    def __init__(self, parent=None, color="#8a93a6", hover="#eef1f6"):
         super().__init__(parent)
         self._color = QColor(color)
         self._hover = QColor(hover)
@@ -1222,11 +1210,12 @@ class CloseDot(QPushButton):
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        p.setBrush(self._hover if self.underMouse() else self._color)
-        d = 12
-        p.drawEllipse(QRectF((self.width() - d) / 2,
-                             (self.height() - d) / 2, d, d))
+        pen = QPen(self._hover if self.underMouse() else self._color, 1.6)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        cx, cy, r = self.width() / 2, self.height() / 2, 4.5
+        p.drawLine(QPointF(cx - r, cy - r), QPointF(cx + r, cy + r))
+        p.drawLine(QPointF(cx + r, cy - r), QPointF(cx - r, cy + r))
         p.end()
 
 
@@ -1266,7 +1255,7 @@ class Settings(QDialog):
         title.setObjectName("prefsTitle")
         head.addWidget(title)
         head.addStretch(1)
-        close = CloseDot(self, "#6f7789", "#c3cad8")
+        close = CloseDot(self, "#6f7789", "#eef1f6")
         close.setObjectName("prefsClose")
         close.clicked.connect(self.close)
         head.addWidget(close)
@@ -1306,7 +1295,7 @@ class Settings(QDialog):
         outer.addLayout(body, 1)
 
         foot = QHBoxLayout()
-        foot.setContentsMargins(0, 0, 22, 12)
+        foot.setContentsMargins(0, 0, 24, 16)
         foot.addStretch(1)
         hint = QLabel("Changes save automatically")
         hint.setObjectName("rowValue")
@@ -1754,76 +1743,6 @@ def trash_icon(color="#aeb8ca"):
         p.end()
         icon.addPixmap(pm)
     return icon
-
-
-def camera_pixmap(size=18, color="#f0cd8b"):
-    """Clean camera outline at 2x, so it stays sharp on scaled displays."""
-    dpr = 2.0
-    pm = QPixmap(round(size * dpr), round(size * dpr))
-    pm.setDevicePixelRatio(dpr)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    k = size / 24.0
-    pen = QPen(QColor(color), max(1.2, 1.6 * k))
-    pen.setCapStyle(Qt.RoundCap)
-    pen.setJoinStyle(Qt.RoundJoin)
-    p.setPen(pen)
-    p.setBrush(Qt.NoBrush)
-    p.drawRoundedRect(QRectF(3.2 * k, 8 * k, 17.6 * k, 10.8 * k), 2.8 * k, 2.8 * k)
-    p.drawLine(QPointF(9 * k, 8 * k), QPointF(10 * k, 5.2 * k))
-    p.drawLine(QPointF(10 * k, 5.2 * k), QPointF(14 * k, 5.2 * k))
-    p.drawLine(QPointF(14 * k, 5.2 * k), QPointF(15 * k, 8 * k))
-    p.drawEllipse(QPointF(12 * k, 13.3 * k), 3 * k, 3 * k)
-    p.end()
-    return pm
-
-
-def replay_pixmap(size=18, color="#d0a2ff"):
-    """Counter-clockwise replay arrow at 2x, matching the camera badge."""
-    dpr = 2.0
-    pm = QPixmap(round(size * dpr), round(size * dpr))
-    pm.setDevicePixelRatio(dpr)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    k = size / 24.0
-    pen = QPen(QColor(color), max(1.2, 1.6 * k))
-    pen.setCapStyle(Qt.RoundCap)
-    pen.setJoinStyle(Qt.RoundJoin)
-    p.setPen(pen)
-    p.setBrush(Qt.NoBrush)
-    p.drawArc(QRectF(5 * k, 5 * k, 14 * k, 14 * k), 100 * 16, 330 * 16)
-    angle = math.radians(70)
-    end = QPointF(12 * k + 7 * k * math.cos(angle),
-                  12 * k - 7 * k * math.sin(angle))
-    tangent = QPointF(-math.sin(angle), -math.cos(angle))
-    normal = QPointF(-tangent.y(), tangent.x())
-    head = QPainterPath()
-    head.moveTo(end + tangent * (4.2 * k))
-    head.lineTo(end + normal * (2.7 * k))
-    head.lineTo(end - normal * (2.7 * k))
-    head.closeSubpath()
-    p.setBrush(QColor(color))
-    p.drawPath(head)
-    p.end()
-    return pm
-
-
-def record_pixmap(size=18, color="#ff5c5c"):
-    """Filled record dot at 2x, matching the other badges."""
-    dpr = 2.0
-    pm = QPixmap(round(size * dpr), round(size * dpr))
-    pm.setDevicePixelRatio(dpr)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    k = size / 24.0
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor(color))
-    p.drawEllipse(QPointF(12 * k, 12 * k), 5 * k, 5 * k)
-    p.end()
-    return pm
 
 
 class Logo(QWidget):
@@ -3265,7 +3184,8 @@ class ClipRow(QWidget):
         thumb = QLabel()
         thumb.setObjectName("clipThumb")
         thumb.setFixedSize(THUMB_W, THUMB_H)
-        thumb.setStyleSheet("background: #14181f; border-radius: 12px;")
+        thumb.setStyleSheet("background: #11151c; border: 1px solid #1c2230;"
+                            " border-radius: 12px;")
         thumb.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._thumb = thumb
         lay.addWidget(thumb)
@@ -3303,18 +3223,6 @@ class ClipRow(QWidget):
         text.addStretch(1)
         lay.addLayout(text, 1)
 
-        badge = QLabel()
-        badge.setObjectName("shotBadge" if self.shot else
-                             "bufferBadge" if self.buffer else "recordBadge")
-        badge.setFixedSize(24, 24)
-        badge.setAlignment(Qt.AlignCenter)
-        badge.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        if self.shot:
-            badge.setPixmap(camera_pixmap(13))
-        elif self.buffer:
-            badge.setPixmap(replay_pixmap(13))
-        else:
-            badge.setPixmap(record_pixmap(13))
         tag = QLabel(label)
         tag.setObjectName("shotTag" if self.shot else
                           "bufferTag" if self.buffer else "recordTag")
@@ -3334,7 +3242,7 @@ class ClipRow(QWidget):
                 f"{size}  ·  saved {when}  ·  drag to share, "
                 "Enter or Space to open, Delete to remove")
         lay.addWidget(tag, 0, Qt.AlignTop)
-        lay.addWidget(badge, 0, Qt.AlignTop)
+        lay.addSpacing(2)
 
         remove = QPushButton()
         remove.setObjectName("del")
@@ -3611,6 +3519,8 @@ class Studio(QMainWindow):
     _last_windowed = None
     _edge_cursor = None
     _resize_grab = None
+    _normalizing = False
+    _window_ready = False
 
     def __init__(self):
         super().__init__()
@@ -3634,18 +3544,33 @@ class Studio(QMainWindow):
                 self.settings.value("replay_seconds", 300))))
         except (TypeError, ValueError):
             self.replay_seconds = 300
+        maximized = False
         if (not self.settings.value("remember_geometry", True, bool)
                 or not restore_geometry(
                     self, self.settings.value("geometry", QByteArray()))):
             self.setGeometry(self._default_geometry())
         else:
-            self._last_windowed = self.normalGeometry()
-            if (not self.isMaximized() and not self.isFullScreen()
-                    and (self._fills_screen()
-                         or not self._virtual_area().contains(
-                             self.geometry()))):
+            # Qt's maximize state on a frameless translucent window reports
+            # Maximized|FullScreen, covers the taskbar and gets stuck after a
+            # minimize and restore. Maximize is a filled work area instead.
+            state = self.windowState()
+            maximized = (
+                bool(state & (Qt.WindowMaximized | Qt.WindowFullScreen))
+                or (state == Qt.WindowNoState and self._fills_screen()
+                    and self._virtual_area().contains(self.geometry())))
+            if state != Qt.WindowNoState:
+                normal = self.normalGeometry()
+                self.setWindowState(Qt.WindowNoState)
+                self.setGeometry(normal if normal.isValid()
+                                 else self._default_geometry())
+            self._last_windowed = self.geometry()
+            if not maximized and (
+                    self._fills_screen()
+                    or not self._virtual_area().contains(self.geometry())):
                 self.setGeometry(self._default_geometry())
         self._fit_on_screen(self._virtual_area())
+        if maximized:
+            self.setGeometry(self._max_geometry())
         self._remember_windowed()
         self._seen = None
         self._selected = set()
@@ -3688,7 +3613,7 @@ class Studio(QMainWindow):
         gear.clicked.connect(self.open_settings)
         head.addWidget(gear)
         for text, tip, slot, name in (
-                ("\u2212", "Minimize", self.showMinimized, "winbtn"),
+                ("\u2212", "Minimize", self.minimize, "winbtn"),
                 ("\u25a1", "Maximize", self.toggle_max, "winbtn"),
                 ("", "Close", self.close, "winbtnClose")):
             btn = CloseDot(self) if name == "winbtnClose" else QPushButton(text)
@@ -3756,8 +3681,6 @@ class Studio(QMainWindow):
                       "or Alt+F for a screenshot.")
         hint.setObjectName("emptyHint")
         hint.setAlignment(Qt.AlignCenter)
-        hint.setWordWrap(True)
-        hint.setMaximumWidth(360)
         el.addWidget(hint, 0, Qt.AlignHCenter)
         el.addStretch(1)
         outer.addWidget(self.empty, 1)
@@ -3780,6 +3703,7 @@ class Studio(QMainWindow):
         self.timer.start(1000)
         prune_thumb_cache()
         self.refresh()
+        self._window_ready = True
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -3801,6 +3725,17 @@ class Studio(QMainWindow):
 
     def changeEvent(self, event):
         if event.type() == QEvent.WindowStateChange:
+            # Win+Up and taskbar Restore can still put the window in Qt's
+            # native maximize state; fold it into the filled-work-area mode.
+            if (self._window_ready and not self._normalizing
+                    and not self.isMinimized()
+                    and (self.isMaximized() or self.isFullScreen())):
+                self._normalizing = True
+                try:
+                    self.setWindowState(Qt.WindowNoState)
+                    self.setGeometry(self._max_geometry())
+                finally:
+                    self._normalizing = False
             self._update_max_button()
         super().changeEvent(event)
 
@@ -3823,7 +3758,8 @@ class Studio(QMainWindow):
                 and geo.height() >= area.height() - 32)
 
     def _fit_on_screen(self, area=None):
-        if self.isMaximized() or self.isFullScreen():
+        if (self.isMinimized() or self.isMaximized()
+                or self.isFullScreen()):
             return
         if area is None:
             screen = (QGuiApplication.screenAt(self.geometry().center())
@@ -3845,12 +3781,13 @@ class Studio(QMainWindow):
         return area or self._screen().availableGeometry()
 
     def _remember_windowed(self):
-        if (not self.isMaximized() and not self.isFullScreen()
-                and not self._fills_screen()):
+        if (not self.isMinimized() and not self.isMaximized()
+                and not self.isFullScreen() and not self._fills_screen()):
             self._last_windowed = self.geometry()
 
     def _fit_live(self):
-        if self._fitting or self._resize_grab is not None:
+        if (self._fitting or self._resize_grab is not None
+                or self.isMinimized()):
             return
         self._fitting = True
         try:
@@ -3883,7 +3820,8 @@ class Studio(QMainWindow):
         btn = getattr(self, "max_btn", None)
         if btn is None:
             return
-        restore = self.isMaximized() or self._fills_screen()
+        restore = (self.isMaximized() or self.isFullScreen()
+                   or self._fills_screen())
         text = "\u2750" if restore else "\u25a1"
         tip = "Restore" if restore else "Maximize"
         if btn.text() != text:
@@ -3893,7 +3831,8 @@ class Studio(QMainWindow):
             btn.setAccessibleName(tip)
 
     def _edge_at(self, pos):
-        if self.isMaximized() or self.isFullScreen():
+        if (self.isMinimized() or self.isMaximized()
+                or self.isFullScreen() or self._fills_screen()):
             return Qt.Edges()
         edges = Qt.Edges()
         if pos.x() <= RESIZE_MARGIN:
@@ -4078,17 +4017,27 @@ class Studio(QMainWindow):
         box.exec()
         return box.clickedButton() is yes
 
+    def _max_geometry(self):
+        screen = (QGuiApplication.screenAt(self.geometry().center())
+                  or self._screen())
+        return screen.availableGeometry()
+
+    def minimize(self):
+        if self.isFullScreen():
+            self.setWindowState(Qt.WindowNoState)
+        self.showMinimized()
+
     def toggle_max(self):
-        if self.isMaximized():
-            self.showNormal()
+        if self.isMaximized() or self.isFullScreen():
+            self.setWindowState(Qt.WindowNoState)
             self._fit_on_screen()
-            return
-        if self._fills_screen():
+        elif self._fills_screen():
             self.setGeometry(self._restore_target())
             self._fit_on_screen()
-            return
-        self._last_windowed = self.geometry()
-        self.showMaximized()
+        else:
+            self._last_windowed = self.geometry()
+            self.setGeometry(self._max_geometry())
+        self._update_max_button()
 
     def _update_edge_cursor(self, global_pos):
         cursor = self._cursor_for(
