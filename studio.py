@@ -48,7 +48,7 @@ BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 THUMB_W, THUMB_H = 148, 84
 STRIP_FRAMES = 12
 STRIP_WIDTH = 260
-APP_VERSION = "0.4.9"
+APP_VERSION = "0.4.10"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
@@ -1136,22 +1136,37 @@ class Header(QWidget):
         super().__init__()
         self._window = window
         self._grab = None
+        self._origin = None
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
-            self._grab = event.globalPosition().toPoint() - self._window.pos()
+            pos = event.globalPosition().toPoint()
+            self._grab = pos - self._window.pos()
+            self._origin = pos
 
     def mouseMoveEvent(self, event):
         filled = getattr(self._window, "_fills_screen", lambda: False)
         if (self._grab is not None and event.buttons() & Qt.LeftButton
                 and not self._window.isMaximized() and not filled()):
-            self._window.move(event.globalPosition().toPoint() - self._grab)
+            pos = event.globalPosition().toPoint()
+            if ((pos - self._origin).manhattanLength()
+                    < QApplication.startDragDistance()):
+                return
+            grab = self._grab
+            self._grab = None  # native move runs its own loop until release
+            handle = self._window.windowHandle()
+            if handle is not None and handle.startSystemMove():
+                return
+            self._grab = grab
+            self._window.move(pos - grab)
 
     def mouseReleaseEvent(self, event):
         self._grab = None
+        self._origin = None
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.LeftButton:
+            self._grab = None
             toggle = getattr(self._window, "toggle_max", None)
             if toggle:
                 toggle()
@@ -3515,7 +3530,6 @@ class ClipRow(QWidget):
 
 class Studio(QMainWindow):
     trim_done = Signal(str, list, int)
-    _fitting = False
     _last_windowed = None
     _edge_cursor = None
     _resize_grab = None
@@ -3535,7 +3549,6 @@ class Studio(QMainWindow):
         self.setMinimumSize(760, 520)
         self.trim_done.connect(self.trim_result)
         self.settings = QSettings("Fragloop", "Studio")
-        self._fitting = False
         self._last_windowed = None
         self._edge_cursor = None
         self._resize_grab = None
@@ -3564,9 +3577,7 @@ class Studio(QMainWindow):
                 self.setGeometry(normal if normal.isValid()
                                  else self._default_geometry())
             self._last_windowed = self.geometry()
-            if not maximized and (
-                    self._fills_screen()
-                    or not self._virtual_area().contains(self.geometry())):
+            if not maximized and self._fills_screen():
                 self.setGeometry(self._default_geometry())
         self._fit_on_screen(self._virtual_area())
         if maximized:
@@ -3754,10 +3765,19 @@ class Studio(QMainWindow):
         geo = self.geometry() if geo is None else geo
         screen = (QGuiApplication.screenAt(geo.center()) or self._screen())
         area = screen.availableGeometry()
-        return (geo.width() >= area.width() - 32
+        return (geo.contains(area) and geo.width() >= area.width() - 32
                 and geo.height() >= area.height() - 32)
 
+    @staticmethod
+    def _header_visible(geo, area):
+        band = QRect(geo.left(), geo.top(), geo.width(),
+                     min(geo.height(), 52))
+        visible = band.intersected(area)
+        return visible.width() >= 80 and visible.height() >= 16
+
     def _fit_on_screen(self, area=None):
+        # Dragging is free like any window; only rescue a window whose
+        # title bar cannot be reached (old saves, unplugged monitors).
         if (self.isMinimized() or self.isMaximized()
                 or self.isFullScreen()):
             return
@@ -3765,13 +3785,13 @@ class Studio(QMainWindow):
             screen = (QGuiApplication.screenAt(self.geometry().center())
                       or self._screen())
             area = screen.availableGeometry()
+        if self._header_visible(self.geometry(), area):
+            return
         width = min(max(self.width(), self.minimumWidth()), area.width())
         height = min(max(self.height(), self.minimumHeight()), area.height())
         x = min(max(self.x(), area.left()), area.right() - width + 1)
         y = min(max(self.y(), area.top()), area.bottom() - height + 1)
-        if (x, y, width, height) != (self.x(), self.y(),
-                                     self.width(), self.height()):
-            self.setGeometry(x, y, width, height)
+        self.setGeometry(x, y, width, height)
 
     def _virtual_area(self):
         area = None
@@ -3786,16 +3806,10 @@ class Studio(QMainWindow):
             self._last_windowed = self.geometry()
 
     def _fit_live(self):
-        if (self._fitting or self._resize_grab is not None
-                or self.isMinimized()):
+        if self._resize_grab is not None or self.isMinimized():
             return
-        self._fitting = True
-        try:
-            self._fit_on_screen(self._virtual_area())
-            self._remember_windowed()
-            self._update_max_button()
-        finally:
-            self._fitting = False
+        self._remember_windowed()
+        self._update_max_button()
 
     def _default_geometry(self):
         area = self._screen().availableGeometry()
@@ -3812,7 +3826,7 @@ class Studio(QMainWindow):
                 and target.height() >= self.minimumHeight()
                 and target.width() < area.width() - 32
                 and target.height() < area.height() - 32
-                and area.contains(target)):
+                and self._header_visible(target, area)):
             return target
         return self._default_geometry()
 
@@ -4053,21 +4067,16 @@ class Studio(QMainWindow):
     def _drag_resize(self, global_pos):
         edges, start_geo, start = self._resize_grab
         delta = global_pos - start
-        area = self._virtual_area()
         left, top = start_geo.left(), start_geo.top()
         right, bottom = start_geo.right(), start_geo.bottom()
         if edges & Qt.LeftEdge:
-            left = max(area.left(), min(left + delta.x(),
-                                        right - self.minimumWidth() + 1))
+            left = min(left + delta.x(), right - self.minimumWidth() + 1)
         if edges & Qt.RightEdge:
-            right = min(area.right(), max(right + delta.x(),
-                                          left + self.minimumWidth() - 1))
+            right = max(right + delta.x(), left + self.minimumWidth() - 1)
         if edges & Qt.TopEdge:
-            top = max(area.top(), min(top + delta.y(),
-                                      bottom - self.minimumHeight() + 1))
+            top = min(top + delta.y(), bottom - self.minimumHeight() + 1)
         if edges & Qt.BottomEdge:
-            bottom = min(area.bottom(), max(bottom + delta.y(),
-                                            top + self.minimumHeight() - 1))
+            bottom = max(bottom + delta.y(), top + self.minimumHeight() - 1)
         self.setGeometry(left, top, right - left + 1, bottom - top + 1)
         self._update_max_button()
 

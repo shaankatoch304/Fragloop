@@ -591,6 +591,12 @@ def test_window_edge_drag_resize(root):
         send_mouse(win.root, QEvent.MouseMove, moved, Qt.NoButton,
                    Qt.LeftButton)
         check(win.width() == 765, f"right edge drag width {win.width()}")
+        # Free resize: the right edge can pass the work-area border.
+        out = moved + QPoint(120, 0)
+        send_mouse(win.root, QEvent.MouseMove, out, Qt.NoButton, Qt.LeftButton)
+        check(win.width() == 885,
+              f"right edge resize clamped at the screen edge: {win.width()}")
+        moved = out
         send_mouse(win.root, QEvent.MouseButtonRelease, moved, Qt.LeftButton,
                    Qt.NoButton)
         check(win._resize_grab is None, "resize grab survived the release")
@@ -599,7 +605,7 @@ def test_window_edge_drag_resize(root):
               f"corner edges {win._edge_at(corner)}")
         send_mouse(win.root, QEvent.MouseButtonPress, corner, Qt.LeftButton,
                    Qt.LeftButton)
-        moved = corner + QPoint(-15, -15)
+        moved = corner + QPoint(-15 - 120, -15)
         send_mouse(win.root, QEvent.MouseMove, moved, Qt.NoButton,
                    Qt.LeftButton)
         send_mouse(win.root, QEvent.MouseButtonRelease, moved, Qt.LeftButton,
@@ -650,6 +656,75 @@ def test_window_restores_maximized_save(root):
               f"restore gave {win.geometry()}, want {normal}")
         check(win.windowState() == Qt.WindowNoState,
               f"restored state {win.windowState()}")
+
+
+def test_window_header_drag_is_free(root):
+    with sandboxed_studio(root, "win-drag") as win:
+        area = win.screen().availableGeometry()
+        start = QRect(area.left() + 20, area.top() + 30, 760, 520)
+        win.setGeometry(start)
+        win.show()
+        app.processEvents()
+        header = win.findChild(studio.Header)
+        check(header is not None, "window has no drag header")
+        spot = QPoint(300, header.height() // 2)
+        send_mouse(header, QEvent.MouseButtonPress, spot, Qt.LeftButton,
+                   Qt.LeftButton)
+        send_mouse(header, QEvent.MouseMove, spot + QPoint(2, 1), Qt.NoButton,
+                   Qt.LeftButton)
+        check(win.geometry() == start, "a jittery click dragged the window")
+        moved = spot + QPoint(60, 40)
+        send_mouse(header, QEvent.MouseMove, moved, Qt.NoButton, Qt.LeftButton)
+        check(win.pos() == start.topLeft() + QPoint(60, 40),
+              f"header drag moved the window to {win.pos()}")
+        send_mouse(header, QEvent.MouseButtonRelease, moved, Qt.LeftButton,
+                   Qt.NoButton)
+        # Free drag like a native window: no clamp at the work-area edge.
+        win.setGeometry(start)
+        app.processEvents()
+        send_mouse(header, QEvent.MouseButtonPress, spot, Qt.LeftButton,
+                   Qt.LeftButton)
+        far = spot + QPoint(-(start.x() - area.left()) - 120, 0)
+        send_mouse(header, QEvent.MouseMove, far, Qt.NoButton, Qt.LeftButton)
+        check(win.x() == area.left() - 120,
+              f"header drag stopped at the screen edge: x={win.x()}")
+        check(not win._fills_screen(),
+              "a window hanging off the screen counts as maximized")
+        send_mouse(header, QEvent.MouseButtonRelease, far, Qt.LeftButton,
+                   Qt.NoButton)
+        check(win._last_windowed == win.geometry(),
+              "dragged geometry was not remembered")
+        # Only a window whose title bar is unreachable gets pulled back.
+        win._fit_on_screen(area)
+        check(win.x() == area.left() - 120, "_fit_on_screen snapped a free drag")
+        hidden = QRect(area.left() - start.width() + 30, start.top(),
+                       start.width(), start.height())
+        win.setGeometry(hidden)
+        app.processEvents()
+        win._fit_on_screen(area)
+        check(win.geometry() == QRect(area.left(), start.top(), 760, 520),
+              f"unreachable title bar was not rescued: {win.geometry()}")
+        check(win._header_visible(win.geometry(), area),
+              "rescued title bar is still unreachable")
+        win.setGeometry(start)
+        app.processEvents()
+        # Double-click still maximizes and restores, and a filled window
+        # does not get dragged off the work area.
+        send_mouse(header, QEvent.MouseButtonDblClick, spot, Qt.LeftButton,
+                   Qt.LeftButton)
+        check(win.geometry() == area,
+              f"header double-click did not maximize: {win.geometry()}")
+        send_mouse(header, QEvent.MouseButtonPress, spot, Qt.LeftButton,
+                   Qt.LeftButton)
+        send_mouse(header, QEvent.MouseMove, spot + QPoint(50, 50), Qt.NoButton,
+                   Qt.LeftButton)
+        send_mouse(header, QEvent.MouseButtonRelease, spot + QPoint(50, 50),
+                   Qt.LeftButton, Qt.NoButton)
+        check(win.geometry() == area, "maximized window was dragged off")
+        send_mouse(header, QEvent.MouseButtonDblClick, spot, Qt.LeftButton,
+                   Qt.LeftButton)
+        check(win.geometry() == start,
+              f"header double-click did not restore: {win.geometry()}")
 
 
 def test_thumbnail_failure_not_cached(root):
@@ -4199,6 +4274,7 @@ def main():
              test_window_maximize_and_minimize,
              test_window_edge_drag_resize,
              test_window_restores_maximized_save,
+             test_window_header_drag_is_free,
              test_pending_context_menu, test_keyboard_open,
              test_keyboard_delete, test_copy_path,
              test_row_selection, test_bulk_delete_selected,

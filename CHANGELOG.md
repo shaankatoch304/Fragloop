@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.10 - 2026-12-18
+
+- Dragging the window by its header now moves freely and smoothly: the drag
+  hands off to the native Windows move loop instead of the app repositioning
+  the window on every mouse move, and the window no longer snaps back when
+  dragged or resized past a screen edge. A window whose header is unreachable
+  is still pulled back on startup, and double-clicking the header still
+  maximizes and restores.
+
 ## 0.4.9 - 2026-12-18
 
 - Minimize now works while the app fills the screen, and a saved maximized
