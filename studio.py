@@ -337,10 +337,10 @@ def duration(path):
                     "format=duration", "-of", "csv=p=0",
                     *INPUT_PROTOCOLS, str(path)]).stdout
         value = float(out.strip())
-        if not math.isfinite(value) or value < 0:
-            value = 0.0
     except Exception:
-        value = 0.0
+        return 0.0
+    if not math.isfinite(value) or value < 0:
+        return 0.0
     _durations[key] = value
     return value
 
