@@ -2712,6 +2712,46 @@ def test_clip_date_out_of_range(root):
               f"out-of-range mtime {stamp!r} showed {text!r}")
 
 
+def test_trim_dialog_outlives_its_row(root):
+    with sandboxed_studio(root, "trim-dialog-parent") as win:
+        clip = studio.RECORD_DIR / "trim-dialog-parent.mp4"
+        studio.RECORD_DIR.mkdir(parents=True, exist_ok=True)
+        clip.write_bytes(b"clip")
+        win.refresh()
+        row = next((win.list.itemAt(i).widget()
+                    for i in range(win.list.count())
+                    if isinstance(win.list.itemAt(i).widget(), studio.ClipRow)
+                    and win.list.itemAt(i).widget().path == clip), None)
+        check(row is not None, "the trim test clip has no row")
+        made = []
+
+        class FakeTrimDialog(studio.QDialog):
+            def __init__(self, path, total, parent=None):
+                super().__init__(parent)
+                made.append(self)
+
+            def exec(self):
+                (studio.RECORD_DIR / "trim-dialog-extra.mp4").write_bytes(b"x")
+                win.refresh()
+                return 0
+
+        original = studio.TrimDialog
+        studio.TrimDialog = FakeTrimDialog
+        try:
+            row._trim()
+        finally:
+            studio.TrimDialog = original
+        check(len(made) == 1, f"trim dialog count {len(made)}")
+        dialog = made[0]
+        check(dialog.parent() is win,
+              f"trim dialog parent is {type(dialog.parent()).__name__}")
+        check(win.findChild(studio.QDialog) is dialog,
+              "the trim dialog was parented outside the window")
+        check(row not in [win.list.itemAt(i).widget()
+                          for i in range(win.list.count())],
+              "the refreshed row was not replaced")
+
+
 def test_trim_path_skips_part_files(root):
     clip = root / "trim-part.mp4"
     clip.write_bytes(b"x")
@@ -5195,6 +5235,7 @@ def main():
              test_frame_size_caps, test_pillow_security_floor,
              test_cover_rect_wide_source,
              test_trim, test_trim_failure_cleans_part,
+             test_trim_dialog_outlives_its_row,
              test_trim_rename_failure_keeps_output,
              test_trim_path_skips_part_files,
              test_strip_cache, test_strip_frame_failures_keep_positions,
