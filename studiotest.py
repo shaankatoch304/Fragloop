@@ -4645,6 +4645,59 @@ def test_screenshot_rename_failure_keeps_capture(root):
           f"no saved notice after the fallback: {notices!r}")
 
 
+def test_screenshot_retry_never_overwrites_an_older_capture(root):
+    import datetime as real_datetime
+    import recorder
+    shots = root / "shot-retry-names"
+    shots.mkdir()
+    fixed = real_datetime.datetime(2026, 12, 14, 12, 0, 0)
+    stamp = fixed.strftime("%Y-%m-%d_%H-%M-%S")
+    base = shots / f"{stamp}_screenshot.png"
+    second = shots / f"{stamp}_screenshot_2.png"
+    base.write_bytes(b"older base")
+    second.write_bytes(b"older second")
+    targets = []
+    notices = []
+    real_replace = recorder.os.replace
+
+    def fail_first(src, dst):
+        targets.append(dst)
+        if len(targets) == 1:
+            raise OSError("target locked")
+        real_replace(src, dst)
+
+    def fake_run(cmd, **kwargs):
+        Path(cmd[-1]).write_bytes(b"new capture")
+        return SimpleNamespace(returncode=0)
+
+    original = (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+                recorder._log, recorder.os, recorder.datetime)
+    recorder.SHOT_DIR = shots
+    recorder.subprocess.run = fake_run
+    recorder._notify = notices.append
+    recorder._log = lambda text: None
+    recorder.os = SimpleNamespace(replace=fail_first)
+    recorder.datetime = SimpleNamespace(
+        datetime=SimpleNamespace(now=lambda: fixed))
+    try:
+        recorder._take_screenshot()
+    finally:
+        (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+         recorder._log, recorder.os, recorder.datetime) = original
+    check(base.read_bytes() == b"older base",
+          "screenshot retry overwrote the base capture")
+    check(second.read_bytes() == b"older second",
+          "screenshot retry overwrote an earlier numbered capture")
+    check([p.name for p in targets]
+          == [f"{stamp}_screenshot_3.png", f"{stamp}_screenshot_4.png"],
+          f"screenshot retry targets were wrong: {targets!r}")
+    check((shots / f"{stamp}_screenshot_4.png").read_bytes()
+          == b"new capture",
+          "the screenshot was not saved under the next free name")
+    check(any(text.startswith("Screenshot saved") for text in notices),
+          f"the saved screenshot was not reported: {notices!r}")
+
+
 def test_replay_save_drops_a_vanished_segment(root):
     import recorder
     replay = root / "replay-gone"
@@ -5015,6 +5068,7 @@ def main():
              test_pcm_tail_zero_duration_is_empty,
              test_replay_save_avoids_existing_mkv,
              test_screenshot_rename_failure_keeps_capture,
+             test_screenshot_retry_never_overwrites_an_older_capture,
              test_replay_save_drops_a_vanished_segment,
              test_mux_skips_a_vanished_segment,
              test_seek_bar_zero_length,
