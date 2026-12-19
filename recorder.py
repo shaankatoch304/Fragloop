@@ -900,14 +900,14 @@ def _mic_loop():
             if setting is None:
                 if st["stream"] is not None:
                     _mic_close()
-                    with _mic_lock:
-                        try:
-                            if _mic_fh:
-                                _pcm_pad(_mic_fh, st)
-                                _mic_fh.close()
-                        except Exception:
-                            pass
-                        _mic_fh = None
+                with _mic_lock:
+                    try:
+                        if _mic_fh:
+                            _pcm_pad(_mic_fh, st)
+                            _mic_fh.close()
+                    except Exception:
+                        pass
+                    _mic_fh = None
                 time.sleep(0.2)
                 continue
             if st["stream"] is None:
