@@ -1731,16 +1731,17 @@ def _take_screenshot():
                 # One locked name (a scanner holding the file) must not throw
                 # away a capture that is already on disk.
                 target = out
-                n = 2
                 while True:
-                    try:
-                        os.replace(tmp, target)
-                        break
-                    except OSError:
-                        if n > 20:
-                            raise
-                        target = SHOT_DIR / f"{stamp}_screenshot_{n}.png"
-                        n += 1
+                    if not target.exists():
+                        try:
+                            os.replace(tmp, target)
+                            break
+                        except OSError:
+                            pass
+                    if n > 20:
+                        raise OSError(f"screenshot rename failed: {target}")
+                    target = SHOT_DIR / f"{stamp}_screenshot_{n}.png"
+                    n += 1
                 _log(f"screenshot saved: {target.name}")
                 _notify(f"Screenshot saved: {target.name}")
                 return
