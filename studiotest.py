@@ -2618,6 +2618,75 @@ def test_preferences_escape(root):
         studio.mic_devices = original
 
 
+def test_preferences_close_flushes_pending_bitrate(root):
+    class MemorySettings:
+        def __init__(self):
+            self.data = {"video_bitrate": 80}
+            self.synced = False
+
+        def value(self, key, default=None, type=None):
+            value = self.data.get(key, default)
+            if type is bool:
+                return bool(value)
+            if type is int:
+                return int(value)
+            return value
+
+        def setValue(self, key, value):
+            self.data[key] = value
+
+        def sync(self):
+            self.synced = True
+
+    class Root:
+        def set_alpha(self, value):
+            pass
+
+        def set_grain(self, on):
+            pass
+
+    class FakeStudio(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.settings = MemorySettings()
+            self.replay_seconds = 300
+            self.root = Root()
+
+        def set_replay_seconds(self, value):
+            self.replay_seconds = value
+
+        def set_always_on_top(self, on):
+            pass
+
+        def refresh(self):
+            pass
+
+    original = studio.mic_devices
+    studio.mic_devices = lambda: []
+    try:
+        fake = FakeStudio()
+        dialog = studio.Settings(fake)
+        try:
+            dialog.show()
+            dialog.bitrate.setValue(135)
+            check(dialog.bitrate_timer.isActive(),
+                  "a settled bitrate did not arm the debounce timer")
+            dialog.close()
+            check(not dialog.bitrate_timer.isActive(),
+                  "closing Preferences left the bitrate save pending")
+            check(fake.settings.data.get("video_bitrate") == 135,
+                  "closing Preferences lost the pending bitrate")
+            check(fake.settings.synced,
+                  "closing Preferences did not sync the bitrate")
+        finally:
+            dialog.bitrate_timer.stop()
+            dialog.close()
+            dialog.deleteLater()
+            app.processEvents()
+    finally:
+        studio.mic_devices = original
+
+
 def test_clip_date(root):
     now = time.mktime((2026, 12, 5, 18, 0, 0, 0, 0, -1))
     today = time.mktime((2026, 12, 5, 9, 15, 0, 0, 0, -1))
@@ -5118,7 +5187,8 @@ def main():
              test_replay_label_boundaries,
              test_folder_open_failure_is_reported,
              test_bitrate_estimate, test_bitrate_debounce,
-             test_preferences_escape, test_clip_date,
+             test_preferences_escape, test_preferences_close_flushes_pending_bitrate,
+             test_clip_date,
              test_clip_date_out_of_range,
              test_missing_clip_mtime, test_duration_failure_is_not_cached,
              test_concat_quoting, test_explorer_select_args,
