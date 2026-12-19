@@ -1550,9 +1550,14 @@ def _mux_buffer_segments(chosen, listfile, part):
             cmd += ["-c:v", "copy", "-tag:v", "hvc1",
                     "-fps_mode", "passthrough", "-movflags", "+faststart",
                     str(part)]
-            r = subprocess.run(cmd, check=False,
-                               creationflags=subprocess.CREATE_NO_WINDOW,
-                               timeout=MUX_TIMEOUT)
+            try:
+                r = subprocess.run(
+                    cmd, check=False,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    timeout=MUX_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                _log("buffer mux timed out")
+                return 0
             if r.returncode == 0:
                 return dur
         finally:
