@@ -343,7 +343,7 @@ _mic_lock = threading.Lock()
 _mic_from_buffer = False
 _mic_manual = False
 _mic_state = {"pa": None, "stream": None, "dev": None, "rate": 48000,
-              "ch": 1, "t0": 0.0, "frames": 0}
+              "ch": 1, "t0": 0.0, "frames": 0, "cb_bytes": 0}
 _tail_seq = itertools.count()
 # PortAudio initializes globally; two PyAudio instances opening at once (the
 # loopback and mic loops both start with the buffer) can fail or crash.
@@ -811,6 +811,7 @@ def _mic_cb(in_data, frame_count, time_info, status):
             _pcm_pad(_mic_fh, st)
             _mic_fh.write(in_data)
             st["frames"] += len(in_data) // (st["ch"] * 2)
+            st["cb_bytes"] = st.get("cb_bytes", 0) + len(in_data)
             if st["frames"] >= st["rate"] * AUDIO_ROTATE_SECONDS:
                 _mic_new_file()
         except Exception:
@@ -887,7 +888,8 @@ def _mic_loop():
     """Capture the chosen mic into rotating PCM chunks, or idle when off."""
     global _mic_fh
     st = _mic_state
-    last_check = 0.0
+    last_check = last_watch = last_reopen = 0.0
+    stalled = cb_seen = 0
     try:
         comtypes.CoInitialize()
     except Exception:
@@ -911,6 +913,8 @@ def _mic_loop():
             if st["stream"] is None:
                 dev = _mic_open(setting)
                 _log(f"microphone started: {dev['name']}")
+                stalled = 0
+                cb_seen = st.get("cb_bytes", 0)
             time.sleep(0.05)
             with _mic_lock:
                 if _mic_fh is not None:
@@ -930,6 +934,26 @@ def _mic_loop():
                     _log(f"microphone switched: {st['dev']['name']} -> "
                          f"{want}")
                     _mic_open(want)
+                    stalled = 0
+                    cb_seen = st.get("cb_bytes", 0)
+            # A live microphone sends callbacks even in silence, so no bytes
+            # arriving at all means the stream stalled and must be rebuilt.
+            if now - last_watch >= AUDIO_WATCH_SECONDS:
+                last_watch = now
+                grew = st.get("cb_bytes", 0) > cb_seen
+                cb_seen = st.get("cb_bytes", 0)
+                if grew:
+                    stalled = 0
+                    last_reopen = 0.0
+                else:
+                    stalled += 1
+                    if (stalled >= AUDIO_STALL_TICKS
+                            and now - last_reopen >= AUDIO_REOPEN_SECONDS):
+                        dev = _mic_open(setting)
+                        _log(f"microphone silent; reopened {dev['name']}")
+                        last_reopen = now
+                        stalled = 0
+                        cb_seen = st.get("cb_bytes", 0)
         except Exception as e:
             _log(f"microphone error: {e!r}")
             _mic_close()
