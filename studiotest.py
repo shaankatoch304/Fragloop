@@ -1567,6 +1567,96 @@ def test_stop_keeps_video_when_rename_fails(root):
         recorder._audio_stop.set() if original[20] else recorder._audio_stop.clear()
 
 
+def test_stop_waits_for_killed_encoder(root):
+    import recorder
+    video = root / "wait-raw.video.mkv"
+    video.write_bytes(b"raw video")
+    final = root / "wait-clip.mp4"
+    events = []
+
+    class FakeProc:
+        def __init__(self):
+            self.stdin = SimpleNamespace(write=self.write, flush=lambda: None)
+            self.killed = False
+
+        def write(self, data):
+            events.append("write")
+            raise OSError("broken pipe")
+
+        def poll(self):
+            return None
+
+        def kill(self):
+            self.killed = True
+            events.append("kill")
+
+        def wait(self, timeout=None):
+            events.append("wait")
+            return 0
+
+    proc = FakeProc()
+
+    def fake_run(cmd, **kwargs):
+        events.append("mux")
+        Path(cmd[-1]).write_bytes(b"muxed")
+        return SimpleNamespace(returncode=0)
+
+    original = (recorder._proc, recorder._recording, recorder._wav,
+                recorder._audio_ok, recorder._audio_thread,
+                recorder._mic_manual, recorder._mic_thread,
+                recorder._manual_segments, recorder._manual_first,
+                recorder._manual_video_keep, recorder._manual_audio_keep,
+                recorder._video, recorder._final, recorder._video_started,
+                recorder._audio_from_buffer, recorder._mic_from_buffer,
+                recorder._icon, recorder._notify, recorder._log,
+                recorder.subprocess.run, recorder._audio_stop.is_set(),
+                recorder._mic_stop.is_set())
+    notices, logs = [], []
+    recorder._proc = proc
+    recorder._recording = True
+    recorder._wav = None
+    recorder._audio_ok = False
+    recorder._audio_thread = None
+    recorder._mic_manual = False
+    recorder._mic_thread = None
+    recorder._manual_segments = None
+    recorder._manual_first = None
+    recorder._manual_video_keep = False
+    recorder._manual_audio_keep = False
+    recorder._video = video
+    recorder._final = final
+    recorder._video_started = 0.0
+    recorder._audio_from_buffer = False
+    recorder._mic_from_buffer = False
+    recorder._icon = None
+    recorder._notify = notices.append
+    recorder._log = logs.append
+    recorder.subprocess.run = fake_run
+    try:
+        recorder._stop_locked()
+    finally:
+        (recorder._proc, recorder._recording, recorder._wav,
+         recorder._audio_ok, recorder._audio_thread, recorder._mic_manual,
+         recorder._mic_thread, recorder._manual_segments,
+         recorder._manual_first, recorder._manual_video_keep,
+         recorder._manual_audio_keep, recorder._video, recorder._final,
+         recorder._video_started, recorder._audio_from_buffer,
+         recorder._mic_from_buffer, recorder._icon, recorder._notify,
+         recorder._log, recorder.subprocess.run) = original[:20]
+        for event, was_set in ((recorder._audio_stop, original[20]),
+                               (recorder._mic_stop, original[21])):
+            event.set() if was_set else event.clear()
+    check(proc.killed, "a failed graceful stop did not kill the encoder")
+    check("wait" in events,
+          f"the killed encoder was never waited for: {events!r}")
+    if "mux" in events:
+        check(events.index("wait") < events.index("mux"),
+              f"mux ran before the killed encoder finished: {events!r}")
+    check(final.read_bytes() == b"muxed",
+          "the stopped recording was not saved")
+    check(not video.exists(), "the raw video was left behind after the mux")
+
+
 def test_buffer_save_keeps_clip_when_rename_fails(root):
     import recorder
     seg = root / "buf-save.mkv"
@@ -4767,6 +4857,7 @@ def main():
              test_manual_clip_uses_buffer, test_clip_segments_edges,
              test_manual_save_holds_the_save_lock,
              test_stop_keeps_video_when_rename_fails,
+             test_stop_waits_for_killed_encoder,
              test_buffer_save_keeps_clip_when_rename_fails,
              test_replay_save_keeps_clip_when_rename_fails,
              test_start_recreates_record_folder,
