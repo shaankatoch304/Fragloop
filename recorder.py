@@ -438,7 +438,10 @@ def _audio_loop():
     global _audio_ok
     pa = stream = wf = None
     lock = threading.Lock()
-    rate, frame_bytes, t0 = 48000, 4, 0.0
+    stop = _audio_stop
+    rate, channels, frame_bytes, t0 = 48000, 2, 4, 0.0
+    dev_name = ""
+    cb_bytes = 0
 
     def pad():
         # shortcut: Bluetooth endpoints deliver nothing while silent; pad
@@ -448,35 +451,76 @@ def _audio_loop():
             wf.writeframes(b"\x00" * (min(gap, rate) * frame_bytes))
 
     def on_frames(in_data, frame_count, time_info, status):
+        nonlocal cb_bytes
         with lock:
             try:
                 pad()
                 wf.writeframes(in_data)
+                cb_bytes += len(in_data)
             except Exception:
                 pass
         return None, pyaudio.paContinue
 
+    def close_stream():
+        nonlocal pa, stream
+        try:
+            if stream:
+                stream.stop_stream()
+                stream.close()
+        except Exception:
+            pass
+        stream = None
+        try:
+            if pa:
+                pa.terminate()
+        except Exception:
+            pass
+        pa = None
+
+    def open_stream():
+        nonlocal pa, stream, wf, rate, channels, frame_bytes, dev_name
+        with _pa_lock:
+            close_stream()
+            new_pa = pyaudio.PyAudio()
+            try:
+                dev = _loopback_device(new_pa, _default_output_info()[0])
+                new_rate = int(dev["defaultSampleRate"])
+                new_ch = int(dev["maxInputChannels"])
+                if wf is not None and (new_rate != rate
+                                       or new_ch != channels):
+                    raise RuntimeError(
+                        f"output format changed to {new_rate} Hz "
+                        f"{new_ch} ch")
+                if wf is None:
+                    rate, channels, frame_bytes = new_rate, new_ch, new_ch * 2
+                    wf = wave.open(str(_wav), "wb")
+                    wf.setnchannels(channels)
+                    wf.setsampwidth(2)
+                    wf.setframerate(rate)
+                new_stream = new_pa.open(
+                    format=pyaudio.paInt16, channels=channels, rate=rate,
+                    frames_per_buffer=1024, input=True,
+                    input_device_index=dev["index"],
+                    stream_callback=on_frames, start=False)
+            except Exception:
+                try:
+                    new_pa.terminate()
+                except Exception:
+                    pass
+                raise
+            pa, stream = new_pa, new_stream
+            dev_name = dev["name"]
+            new_stream.start_stream()
+        return dev
+
     try:
-        pa = pyaudio.PyAudio()
-        dev = _loopback_device(pa, _default_output_info()[0])
-        channels = int(dev["maxInputChannels"])
-        rate = int(dev["defaultSampleRate"])
-        frame_bytes = channels * 2
-        wf = wave.open(str(_wav), "wb")
-        wf.setnchannels(channels)
-        wf.setsampwidth(2)
-        wf.setframerate(rate)
-        stream = pa.open(format=pyaudio.paInt16, channels=channels, rate=rate,
-                         frames_per_buffer=1024, input=True,
-                         input_device_index=dev["index"],
-                         stream_callback=on_frames, start=False)
+        open_stream()
         _audio_ok = True
         t0 = time.monotonic()
-        stream.start_stream()
         _audio_ready.set()
 
         def padder():
-            while not _audio_stop.is_set():
+            while not stop.is_set():
                 time.sleep(0.05)
                 with lock:
                     try:
@@ -485,26 +529,63 @@ def _audio_loop():
                         pass
 
         threading.Thread(target=padder, daemon=True).start()
-        _audio_stop.wait()
+        last_reopen = 0.0
+        stalled = 0
+        cb_seen = cb_bytes
+        while not stop.wait(AUDIO_WATCH_SECONDS):
+            now = time.monotonic()
+            grew = cb_bytes > cb_seen
+            cb_seen = cb_bytes
+            if stream is None:
+                if now - last_reopen >= AUDIO_REOPEN_SECONDS:
+                    try:
+                        dev = open_stream()
+                        _log(f"audio restarted: {dev['name']}")
+                        stalled = 0
+                    except Exception as e:
+                        _log(f"audio restart failed: {e}")
+                    last_reopen = now
+                    cb_seen = cb_bytes
+                continue
+            current, peak = _default_output_info()
+            if current and current not in dev_name:
+                _log(f"audio switched: {dev_name} -> {current}")
+                try:
+                    dev = open_stream()
+                    _log(f"audio restarted: {dev['name']}")
+                    stalled = 0
+                except Exception as e:
+                    _log(f"audio restart failed: {e}")
+                last_reopen = now
+                cb_seen = cb_bytes
+                continue
+            if grew or peak <= AUDIO_PEAK_EPS:
+                stalled = 0
+                if grew:
+                    last_reopen = 0.0
+            else:
+                stalled += 1
+                if (stalled >= AUDIO_STALL_TICKS
+                        and now - last_reopen >= AUDIO_REOPEN_SECONDS):
+                    try:
+                        dev = open_stream()
+                        _log("audio silent while playing; reopened "
+                             f"{dev['name']}")
+                    except Exception as e:
+                        _log(f"audio reopen failed: {e}")
+                    last_reopen = now
+                    stalled = 0
+                    cb_seen = cb_bytes
     except Exception as e:
         _audio_ok = False
         _log(f"audio failed: {e}")
     finally:
         _audio_ready.set()
-        try:
-            if stream:
-                stream.stop_stream()
-                stream.close()
-        except Exception:
-            pass
+        with _pa_lock:
+            close_stream()
         try:
             if wf:
                 wf.close()
-        except Exception:
-            pass
-        try:
-            if pa:
-                pa.terminate()
         except Exception:
             pass
 
