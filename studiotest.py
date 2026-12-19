@@ -29,6 +29,7 @@ app.setStyleSheet(studio.QSS)
 # Keep rows fast and independent of the bundled ffmpeg.
 _real_thumbnail = studio.thumbnail
 studio.thumbnail = lambda path: None
+_real_duration = studio.duration
 studio.duration = lambda path: 0.0
 
 
@@ -2675,6 +2676,41 @@ def test_missing_clip_mtime(root):
     check(studio.file_mtime(present) > 0, "a real clip lost its mtime")
 
 
+def test_duration_failure_is_not_cached(root):
+    clip = root / "duration-cache.mp4"
+    clip.write_bytes(b"clip")
+    replies = [OSError("probe failed"), SimpleNamespace(stdout="nan\n"),
+               SimpleNamespace(stdout="12.5\n")]
+    calls = []
+
+    def fake_run(args):
+        calls.append(args)
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    original = studio._run
+    studio._run = fake_run
+    st = clip.stat()
+    key = (str(clip), st.st_mtime, st.st_size)
+    studio._durations.pop(key, None)
+    try:
+        check(_real_duration(clip) == 0.0,
+              "a failed probe returned a duration")
+        check(_real_duration(clip) == 0.0,
+              "an invalid probe returned a duration")
+        check(_real_duration(clip) == 12.5,
+              "a cached failed probe hid the real duration")
+        check(_real_duration(clip) == 12.5,
+              "a valid duration was not cached")
+        check(len(calls) == 3,
+              f"duration probe count was {len(calls)}, want 3")
+    finally:
+        studio._run = original
+        studio._durations.pop(key, None)
+
+
 def test_explorer_select_args(root):
     path = Path(r"C:\Videos\Captures\clip one, two.mp4")
     args = studio.explorer_select_args(path)
@@ -5084,7 +5120,7 @@ def main():
              test_bitrate_estimate, test_bitrate_debounce,
              test_preferences_escape, test_clip_date,
              test_clip_date_out_of_range,
-             test_missing_clip_mtime,
+             test_missing_clip_mtime, test_duration_failure_is_not_cached,
              test_concat_quoting, test_explorer_select_args,
              test_frame_size_caps, test_pillow_security_floor,
              test_cover_rect_wide_source,
