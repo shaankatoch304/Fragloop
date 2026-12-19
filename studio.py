@@ -1704,6 +1704,11 @@ class Settings(QDialog):
         self.studio.settings.setValue("video_bitrate", self.bitrate.value())
         self.studio.settings.sync()      # the engine reads this live
 
+    def closeEvent(self, event):
+        if self.bitrate_timer.isActive():
+            self.save_bitrate()
+        super().closeEvent(event)
+
     def on_replay_seconds(self, value):
         self.replay_value.setText(replay_label(value))
         self.replay_hint.setText(self.replay_text(value))
