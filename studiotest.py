@@ -1766,6 +1766,67 @@ def test_mux_failure_cleans_audio_tails(root):
         recorder._audio_stop.set() if original[22] else recorder._audio_stop.clear()
 
 
+def test_buffer_mux_timeout_still_saves_video(root):
+    import recorder
+    seg = root / "buf-timeout.mkv"
+    seg.write_bytes(b"segment")
+    final = root / "timeout-clip.mp4"
+    wav = root / "timeout-tail.wav"
+    wav.write_bytes(b"wav")
+    calls = {"closed": 0}
+
+    def closed():
+        calls["closed"] += 1
+        return [seg] if calls["closed"] == 1 else [seg, root / "buf-2.mkv"]
+
+    def concat(chosen, listfile, out):
+        out.write_bytes(b"video only")
+        return True
+
+    def timeout_run(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout", 0))
+
+    original = (recorder.BUFFER_DIR, recorder._closed_segments,
+                recorder._segment_durations, recorder._buffer_audio_tail,
+                recorder._mic_tail, recorder._concat_only,
+                recorder.subprocess.run, recorder._log, recorder._notify,
+                recorder._final, recorder._manual_segments,
+                recorder._manual_first)
+    logs, notices = [], []
+    recorder.BUFFER_DIR = root
+    recorder._closed_segments = closed
+    recorder._segment_durations = lambda parts: [2.0]
+    recorder._buffer_audio_tail = lambda dur, end, manual=False, cuts=(): wav
+    recorder._mic_tail = lambda dur, end, manual=False, cuts=(): None
+    recorder._concat_only = concat
+    recorder.subprocess.run = timeout_run
+    recorder._log = logs.append
+    recorder._notify = notices.append
+    recorder._final = final
+    recorder._manual_segments = set()
+    recorder._manual_first = None
+    try:
+        recorder._save_buffer_recording()
+    finally:
+        (recorder.BUFFER_DIR, recorder._closed_segments,
+         recorder._segment_durations, recorder._buffer_audio_tail,
+         recorder._mic_tail, recorder._concat_only,
+         recorder.subprocess.run, recorder._log, recorder._notify,
+         recorder._final, recorder._manual_segments,
+         recorder._manual_first) = original
+    fallback = final.with_suffix(".mkv")
+    check(fallback.read_bytes() == b"video only",
+          "a mux timeout lost the recorded video")
+    check(any("buffer mux timed out" in line for line in logs),
+          f"mux timeout was not logged: {logs!r}")
+    check(not wav.exists(), "a mux timeout leaked the audio tail")
+    check(any(".mkv" in text for text in notices),
+          f"no fallback notice after mux timeout: {notices!r}")
+    check(not final.exists()
+          and not final.with_name(final.stem + ".part.mp4").exists(),
+          "a timed-out mux left a broken clip")
+
+
 def test_screenshot_recreates_shot_folder(root):
     import recorder
     shots = root / "missing-screenshots"
@@ -4711,6 +4772,7 @@ def main():
              test_start_recreates_record_folder,
              test_mux_mic_failure_cleans_audio,
              test_mux_failure_cleans_audio_tails,
+             test_buffer_mux_timeout_still_saves_video,
              test_failed_start_stops_capture,
              test_buffer_failure_stops_audio,
              test_replay_off_starts_buffer,
