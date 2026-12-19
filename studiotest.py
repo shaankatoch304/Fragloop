@@ -3519,6 +3519,106 @@ def test_mic_reopens_a_stalled_stream(root):
         check(tone in data, f"microphone audio after {name} was lost")
 
 
+def test_mic_off_closes_session_after_error(root):
+    import recorder
+    original = (recorder._mic_state, recorder._mic_stop, recorder._mic_ready,
+                recorder._mic_fh, recorder._mic_session,
+                recorder._mic_setting, recorder._mic_device, recorder._log,
+                recorder.pyaudio.PyAudio, recorder.BUFFER_DIR)
+    instances = []
+
+    class FakeStream:
+        def __init__(self, kw):
+            self.kw = kw
+            self.started = self.closed = False
+
+        def start_stream(self):
+            self.started = True
+
+        def stop_stream(self):
+            pass
+
+        def close(self):
+            self.closed = True
+
+        def feed(self, data):
+            if self.started and not self.closed:
+                frames = len(data) // (self.kw["channels"] * 2)
+                self.kw["stream_callback"](data, frames, None, 0)
+
+    class FakePa:
+        def __init__(self):
+            self.streams = []
+            instances.append(self)
+
+        def open(self, **kw):
+            stream = FakeStream(kw)
+            self.streams.append(stream)
+            return stream
+
+        def terminate(self):
+            pass
+
+    old_path = root / "mic_1.000.pcm"
+    tone_a = b"\x11\x00" * 256
+    tone_b = b"\x22\x00" * 256
+    old_path.write_bytes(tone_a)
+    old_fh = open(old_path, "ab")
+    mode = {"value": None}
+    stop = threading.Event()
+    ready = threading.Event()
+    recorder._mic_state = {"pa": None, "stream": None,
+                           "dev": {"name": "Fake Microphone"},
+                           "rate": 48000, "ch": 1,
+                           "t0": time.monotonic(), "frames": len(tone_a) // 2,
+                           "cb_bytes": 0}
+    recorder._mic_stop = stop
+    recorder._mic_ready = ready
+    recorder._mic_fh = old_fh
+    recorder._mic_session = old_path
+    recorder._mic_setting = lambda: mode["value"]
+    recorder._mic_device = lambda pa, name: {
+        "index": 2, "name": "Fake Microphone",
+        "defaultSampleRate": 48000, "maxInputChannels": 1}
+    recorder._log = lambda line: None
+    recorder.pyaudio.PyAudio = FakePa
+    recorder.BUFFER_DIR = root
+    thread = threading.Thread(target=recorder._mic_loop, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 2
+        while recorder._mic_fh is not None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        check(recorder._mic_fh is None and old_fh.closed,
+              "turning the mic off after a stream error left its PCM open")
+
+        mode["value"] = ""
+        check(ready.wait(2) and len(instances) == 1,
+              "microphone did not start after being re-enabled")
+        new_path = Path(recorder._mic_fh.name)
+        check(new_path != old_path and recorder._mic_session == new_path,
+              "re-enabled microphone reused the previous PCM session")
+        instances[0].streams[0].feed(tone_b)
+        time.sleep(0.04)
+    finally:
+        stop.set()
+        thread.join(2)
+        (recorder._mic_state, recorder._mic_stop, recorder._mic_ready,
+         recorder._mic_fh, recorder._mic_session, recorder._mic_setting,
+         recorder._mic_device, recorder._log, recorder.pyaudio.PyAudio,
+         recorder.BUFFER_DIR) = original
+        if not old_fh.closed:
+            old_fh.close()
+    check(not thread.is_alive(), "microphone capture did not stop")
+    check(tone_a in old_path.read_bytes()
+          and tone_b not in old_path.read_bytes(),
+          "the previous mic session was appended to after re-enabling")
+    fresh = b"".join(p.read_bytes() for p in root.glob("mic_*.pcm")
+                     if p != old_path)
+    check(tone_b in fresh and tone_a not in fresh,
+          "the re-enabled mic did not start a fresh PCM session")
+
+
 def test_audio_cut_ranges(root):
     import recorder
     data = bytes(range(20))
@@ -4647,6 +4747,7 @@ def main():
              test_buffer_audio_reopens_a_silent_stream,
              test_manual_audio_reopens_on_switch_and_stall,
              test_mic_reopens_a_stalled_stream,
+             test_mic_off_closes_session_after_error,
              test_record_audio_cut,
              test_pcm_tail_cuts, test_pcm_tail_long_cut,
              test_mic_tail_ignores_the_previous_session,
