@@ -499,6 +499,7 @@ def sandboxed_studio(root, name, saved_geometry=None):
         yield win
     finally:
         if win is not None:
+            win.timer.stop()
             win.close()
             win.deleteLater()
             app.processEvents()
@@ -656,6 +657,54 @@ def test_window_restores_maximized_save(root):
               f"restore gave {win.geometry()}, want {normal}")
         check(win.windowState() == Qt.WindowNoState,
               f"restored state {win.windowState()}")
+
+
+def test_window_restores_custom_maximized_save(root):
+    with sandboxed_studio(root, "win-custom-save") as win:
+        area = win.screen().availableGeometry()
+        start = QRect(area.left() + 20, area.top() + 30, 760, 520)
+        check(start.width() < area.width() - 32
+              and start.height() < area.height() - 32,
+              f"screen {area} is too small for the window test")
+        win.setGeometry(start)
+        win.show()
+        win._last_windowed = start
+        app.processEvents()
+        win.toggle_max()
+        app.processEvents()
+        check(win._fills_screen(), "custom maximize did not fill the screen")
+        win.close()
+        win.settings.sync()
+        app.processEvents()
+        # On desktop Qt restores the full-work-area geometry exactly; the
+        # offscreen plugin shrinks it by frame margins, so pin it back.
+        real_restore = studio.restore_geometry
+
+        def restore_filled(window, value):
+            ok = real_restore(window, value)
+            if ok:
+                window.setGeometry(area)
+            return ok
+
+        studio.restore_geometry = restore_filled
+        try:
+            second = studio.Studio()
+        finally:
+            studio.restore_geometry = real_restore
+        try:
+            second.show()
+            app.processEvents()
+            check(second._fills_screen(),
+                  "the reopen lost the custom maximized state")
+            second.toggle_max()
+            app.processEvents()
+            check(second.geometry() == start,
+                  f"custom maximize restored {second.geometry()}, want {start}")
+        finally:
+            second.timer.stop()
+            second.close()
+            second.deleteLater()
+            app.processEvents()
 
 
 def test_window_header_drag_is_free(root):
@@ -4995,6 +5044,7 @@ def main():
              test_window_maximize_and_minimize,
              test_window_edge_drag_resize,
              test_window_restores_maximized_save,
+             test_window_restores_custom_maximized_save,
              test_window_header_drag_is_free,
              test_pending_context_menu, test_keyboard_open,
              test_keyboard_delete, test_copy_path,
