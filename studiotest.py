@@ -3413,6 +3413,112 @@ def test_manual_audio_reopens_on_switch_and_stall(root):
         check(tone in data, f"audio after {name} was lost")
 
 
+def test_mic_reopens_a_stalled_stream(root):
+    import recorder
+    original = (recorder._mic_state, recorder._mic_stop, recorder._mic_ready,
+                recorder._mic_fh, recorder._mic_session,
+                recorder._mic_setting, recorder._mic_device, recorder._log,
+                recorder.pyaudio.PyAudio, recorder.BUFFER_DIR,
+                recorder.AUDIO_WATCH_SECONDS, recorder.AUDIO_STALL_TICKS,
+                recorder.AUDIO_REOPEN_SECONDS)
+    instances = []
+    logs = []
+
+    class FakeStream:
+        def __init__(self, kw):
+            self.kw = kw
+            self.started = self.closed = False
+
+        def start_stream(self):
+            self.started = True
+
+        def stop_stream(self):
+            pass
+
+        def close(self):
+            self.closed = True
+
+        def feed(self, data):
+            if self.started and not self.closed:
+                frames = len(data) // (self.kw["channels"] * 2)
+                self.kw["stream_callback"](data, frames, None, 0)
+
+    class FakePa:
+        def __init__(self):
+            self.streams = []
+            instances.append(self)
+
+        def open(self, **kw):
+            stream = FakeStream(kw)
+            self.streams.append(stream)
+            return stream
+
+        def terminate(self):
+            pass
+
+    stop = threading.Event()
+    ready = threading.Event()
+    recorder._mic_state = {"pa": None, "stream": None, "dev": None,
+                           "rate": 48000, "ch": 1, "t0": 0.0, "frames": 0,
+                           "cb_bytes": 0}
+    recorder._mic_stop = stop
+    recorder._mic_ready = ready
+    recorder._mic_fh = None
+    recorder._mic_session = None
+    recorder._mic_setting = lambda: ""
+    recorder._mic_device = lambda pa, name: {
+        "index": 2, "name": "Fake Microphone",
+        "defaultSampleRate": 48000, "maxInputChannels": 1}
+    recorder._log = logs.append
+    recorder.pyaudio.PyAudio = FakePa
+    recorder.BUFFER_DIR = root
+    recorder.AUDIO_WATCH_SECONDS = 0.01
+    recorder.AUDIO_STALL_TICKS = 2
+    recorder.AUDIO_REOPEN_SECONDS = 0.02
+    thread = threading.Thread(target=recorder._mic_loop, daemon=True)
+    thread.start()
+    try:
+        check(ready.wait(2) and len(instances) == 1,
+              "microphone capture did not start")
+        first = instances[0].streams[0]
+        check(first.started, "initial microphone stream was not started")
+        tone_a = b"\x11\x00\x12\x00" * 128
+        tone_b = b"\x21\x00\x22\x00" * 128
+        first.feed(tone_a)
+        # A live mic sends callbacks even in silence; that must not reopen.
+        deadline = time.monotonic() + 0.25
+        while time.monotonic() < deadline:
+            first.feed(b"\x00\x00" * 512)
+            time.sleep(0.005)
+        check(len(instances) == 1,
+              "a microphone delivering silent callbacks was reopened")
+
+        deadline = time.monotonic() + 2
+        while len(instances) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        check(len(instances) >= 2,
+              "a stalled microphone stream was not reopened")
+        check(first.closed, "the stalled microphone stream was not closed")
+        check(any("microphone silent; reopened" in line for line in logs),
+              f"the microphone reopen was not logged: {logs!r}")
+        second = instances[-1].streams[0]
+        check(second.started, "the reopened microphone stream was not started")
+        second.feed(tone_b)
+        time.sleep(0.04)
+    finally:
+        stop.set()
+        thread.join(2)
+        (recorder._mic_state, recorder._mic_stop, recorder._mic_ready,
+         recorder._mic_fh, recorder._mic_session, recorder._mic_setting,
+         recorder._mic_device, recorder._log, recorder.pyaudio.PyAudio,
+         recorder.BUFFER_DIR, recorder.AUDIO_WATCH_SECONDS,
+         recorder.AUDIO_STALL_TICKS, recorder.AUDIO_REOPEN_SECONDS) = original
+    check(not thread.is_alive(), "microphone capture did not stop")
+    data = b"".join(p.read_bytes() for p in sorted(root.glob("mic_*.pcm")))
+    for name, tone in (("start", tone_a), ("reopen", tone_b)):
+        check(tone in data, f"microphone audio after {name} was lost")
+
+
 def test_audio_cut_ranges(root):
     import recorder
     data = bytes(range(20))
@@ -4540,6 +4646,7 @@ def main():
              test_loopback_follows_current_endpoint,
              test_buffer_audio_reopens_a_silent_stream,
              test_manual_audio_reopens_on_switch_and_stall,
+             test_mic_reopens_a_stalled_stream,
              test_record_audio_cut,
              test_pcm_tail_cuts, test_pcm_tail_long_cut,
              test_mic_tail_ignores_the_previous_session,
