@@ -1883,8 +1883,13 @@ def _start():
         # owned so they do not record into a clip that never opened.
         if not _audio_from_buffer:
             _audio_stop.set()
+            if _audio_thread:
+                _audio_thread.join(5)
         if _mic_manual:
             _mic_stop.set()
+            if _mic_thread:
+                _mic_thread.join(3)
+        _manual_audio_keep = False
         try:
             _wav.unlink(missing_ok=True)
         except OSError:
