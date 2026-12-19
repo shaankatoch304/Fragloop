@@ -3576,7 +3576,12 @@ class Studio(QMainWindow):
                 self.setWindowState(Qt.WindowNoState)
                 self.setGeometry(normal if normal.isValid()
                                  else self._default_geometry())
-            self._last_windowed = self.geometry()
+            windowed = self.geometry()
+            if maximized:
+                saved = self.settings.value("windowed_geometry", QRect())
+                if isinstance(saved, QRect) and saved.isValid():
+                    windowed = saved
+            self._last_windowed = windowed
             if not maximized and self._fills_screen():
                 self.setGeometry(self._default_geometry())
         self._fit_on_screen(self._virtual_area())
@@ -4200,6 +4205,9 @@ class Studio(QMainWindow):
         if self.settings_dialog is not None:
             self.settings_dialog.close()
         if self.settings.value("remember_geometry", True, bool):
+            if self._fills_screen() and self._last_windowed is not None:
+                self.settings.setValue("windowed_geometry",
+                                       self._last_windowed)
             self.settings.setValue("geometry", self.saveGeometry())
         super().closeEvent(event)
 
