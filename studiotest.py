@@ -2109,6 +2109,105 @@ def test_failed_start_stops_capture(root):
                 pass
 
 
+def test_failed_start_releases_buffer_audio_claim(root):
+    import recorder
+    buffer_running = threading.Event()
+    buffer_stop = threading.Event()
+
+    def mic_loop():
+        recorder._mic_ready.set()
+        recorder._mic_stop.wait(3)
+
+    def buffer_audio_loop():
+        buffer_running.set()
+        buffer_stop.wait(3)
+
+    def no_popen(*args, **kwargs):
+        raise OSError("ffmpeg is missing")
+
+    buffer_thread = threading.Thread(target=buffer_audio_loop, daemon=True)
+    buffer_thread.start()
+    check(buffer_running.wait(1), "fake buffer audio thread did not start")
+    original = (recorder.BUFFER_DIR, recorder.RECORD_DIR, recorder._mic_loop,
+                recorder._mic_setting, recorder._encoder,
+                recorder._capture_fps, recorder._video_bitrate,
+                recorder._has_room, recorder._closed_segments,
+                recorder.subprocess.Popen, recorder._notify, recorder._log,
+                recorder._icon, recorder._recording, recorder._proc,
+                recorder._final, recorder._wav, recorder._video,
+                recorder._video_started, recorder._mic_thread,
+                recorder._audio_thread, recorder._buf_audio_thread,
+                recorder._buffer_on, recorder._audio_from_buffer,
+                recorder._mic_from_buffer, recorder._mic_manual,
+                recorder._manual_audio_keep, recorder._manual_video_keep,
+                recorder._manual_segments, recorder._manual_first,
+                recorder._audio_ok, recorder._audio_stop.is_set(),
+                recorder._mic_stop.is_set(), recorder._audio_ready.is_set())
+    notices, logs = [], []
+    recorder.BUFFER_DIR = root / "failed-buffer"
+    recorder.RECORD_DIR = root / "failed-record"
+    recorder._mic_loop = mic_loop
+    recorder._mic_setting = lambda: "Test Mic"
+    recorder._encoder = lambda: "libx265"
+    recorder._capture_fps = lambda encoder: 60
+    recorder._video_bitrate = lambda: 80
+    recorder._has_room = lambda folder, need: True
+    recorder._closed_segments = lambda: []
+    recorder.subprocess.Popen = no_popen
+    recorder._notify = notices.append
+    recorder._log = logs.append
+    recorder._icon = None
+    recorder._recording = False
+    recorder._proc = None
+    recorder._mic_thread = None
+    recorder._audio_thread = None
+    recorder._buf_audio_thread = buffer_thread
+    recorder._buffer_on = True
+    recorder._audio_from_buffer = False
+    recorder._mic_from_buffer = False
+    recorder._mic_manual = False
+    recorder._manual_audio_keep = False
+    recorder._manual_video_keep = False
+    recorder._manual_segments = None
+    recorder._manual_first = None
+    recorder._audio_ok = False
+    recorder._audio_stop.clear()
+    recorder._mic_stop.clear()
+    try:
+        recorder._start()
+        mic_thread = recorder._mic_thread
+        check(recorder._manual_audio_keep is False,
+              "a failed start kept audio chunks from ever being pruned")
+        check(mic_thread is not None and not mic_thread.is_alive(),
+              "a failed start left the mic thread running")
+        check(recorder._mic_stop.is_set(),
+              "a failed start left the mic stop event clear")
+        check(buffer_thread.is_alive(),
+              "a failed start stopped the running buffer audio")
+        check(any("could not start" in text.lower() for text in notices),
+              f"the failed start was not reported: {notices!r}")
+    finally:
+        buffer_stop.set()
+        buffer_thread.join(2)
+        (recorder.BUFFER_DIR, recorder.RECORD_DIR, recorder._mic_loop,
+         recorder._mic_setting, recorder._encoder, recorder._capture_fps,
+         recorder._video_bitrate, recorder._has_room,
+         recorder._closed_segments, recorder.subprocess.Popen,
+         recorder._notify, recorder._log, recorder._icon,
+         recorder._recording, recorder._proc, recorder._final,
+         recorder._wav, recorder._video, recorder._video_started,
+         recorder._mic_thread, recorder._audio_thread,
+         recorder._buf_audio_thread, recorder._buffer_on,
+         recorder._audio_from_buffer, recorder._mic_from_buffer,
+         recorder._mic_manual, recorder._manual_audio_keep,
+         recorder._manual_video_keep, recorder._manual_segments,
+         recorder._manual_first, recorder._audio_ok) = original[:31]
+        for event, was_set in ((recorder._audio_stop, original[31]),
+                               (recorder._mic_stop, original[32]),
+                               (recorder._audio_ready, original[33])):
+            event.set() if was_set else event.clear()
+
+
 def test_buffer_failure_stops_audio(root):
     import recorder
     original = (recorder._log, recorder._notify, recorder._buffer_on,
@@ -4865,6 +4964,7 @@ def main():
              test_mux_failure_cleans_audio_tails,
              test_buffer_mux_timeout_still_saves_video,
              test_failed_start_stops_capture,
+             test_failed_start_releases_buffer_audio_claim,
              test_buffer_failure_stops_audio,
              test_replay_off_starts_buffer,
              test_replay_off_during_recording,
