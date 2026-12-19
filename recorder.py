@@ -2008,7 +2008,14 @@ def _stop_locked():
             p.stdin.flush()
             p.wait(timeout=STOP_TIMEOUT)
         except Exception:
-            p.kill()
+            try:
+                p.kill()
+            except OSError:
+                pass
+            try:
+                p.wait(timeout=STOP_TIMEOUT)
+            except Exception:
+                pass
     # Stop the manual mic only after ffmpeg flushed its queue, so the mic
     # covers the same last frames as the video instead of ending early.
     if _mic_manual:
