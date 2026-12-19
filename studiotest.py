@@ -3295,6 +3295,124 @@ def test_buffer_audio_reopens_a_silent_stream(root):
          recorder.AUDIO_STALL_TICKS, recorder.AUDIO_REOPEN_SECONDS) = original
 
 
+def test_manual_audio_reopens_on_switch_and_stall(root):
+    import recorder
+    original = (recorder._wav, recorder._audio_stop, recorder._audio_ready,
+                recorder._audio_ok, recorder._default_output_info,
+                recorder._loopback_device, recorder._log,
+                recorder.pyaudio.PyAudio, recorder.AUDIO_WATCH_SECONDS,
+                recorder.AUDIO_STALL_TICKS, recorder.AUDIO_REOPEN_SECONDS)
+    endpoint = {"name": "Speakers (Realtek(R) Audio)", "peak": 0.5}
+    instances = []
+    logs = []
+
+    class FakeStream:
+        def __init__(self, kw):
+            self.kw = kw
+            self.started = self.closed = False
+
+        def start_stream(self):
+            self.started = True
+
+        def stop_stream(self):
+            pass
+
+        def close(self):
+            self.closed = True
+
+        def feed(self, data):
+            if self.started and not self.closed:
+                frames = len(data) // (self.kw["channels"] * 2)
+                self.kw["stream_callback"](data, frames, None, 0)
+
+    class FakePa:
+        def __init__(self):
+            self.streams = []
+            instances.append(self)
+
+        def open(self, **kw):
+            stream = FakeStream(kw)
+            self.streams.append(stream)
+            return stream
+
+        def terminate(self):
+            pass
+
+    stream_path = root / "manual-audio.wav"
+    stop = threading.Event()
+    ready = threading.Event()
+    recorder._wav = stream_path
+    recorder._audio_stop = stop
+    recorder._audio_ready = ready
+    recorder._default_output_info = lambda: (endpoint["name"],
+                                             endpoint["peak"])
+    recorder._loopback_device = lambda pa, name: {
+        "index": 1, "name": f"{name} [Loopback]",
+        "defaultSampleRate": 48000, "maxInputChannels": 2}
+    recorder._log = logs.append
+    recorder.pyaudio.PyAudio = FakePa
+    recorder.AUDIO_WATCH_SECONDS = 0.01
+    recorder.AUDIO_STALL_TICKS = 2
+    recorder.AUDIO_REOPEN_SECONDS = 0.02
+    thread = threading.Thread(target=recorder._audio_loop, daemon=True)
+    thread.start()
+    try:
+        check(ready.wait(2) and len(instances) == 1,
+              "manual loopback did not start")
+        first = instances[0].streams[0]
+        check(first.started, "initial loopback stream was not started")
+        tone_a = b"\x11\x00\x12\x00" * 128
+        tone_b = b"\x21\x00\x22\x00" * 128
+        tone_c = b"\x31\x00\x32\x00" * 128
+        first.feed(tone_a)
+        time.sleep(0.04)
+
+        endpoint["name"] = "Headphones (JBL Tune 720BT)"
+        deadline = time.monotonic() + 2
+        while len(instances) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        check(len(instances) >= 2,
+              "manual loopback did not follow an output switch")
+        check(first.closed, "the old loopback stream was not closed")
+        second = instances[-1].streams[0]
+        second.feed(tone_b)
+        time.sleep(0.04)
+        check(any("audio switched" in line for line in logs),
+              f"switch was not logged: {logs!r}")
+
+        endpoint["peak"] = 0.0
+        opened = len(instances)
+        time.sleep(0.08)
+        check(len(instances) == opened,
+              "a silent endpoint reopened the manual loopback")
+
+        endpoint["peak"] = 0.5
+        deadline = time.monotonic() + 2
+        while len(instances) == opened and time.monotonic() < deadline:
+            time.sleep(0.01)
+        check(len(instances) > opened,
+              "a silent stream while playing was not reopened")
+        check(any("silent while playing" in line for line in logs),
+              f"stall reopen was not logged: {logs!r}")
+        instances[-1].streams[0].feed(tone_c)
+        time.sleep(0.04)
+    finally:
+        stop.set()
+        thread.join(2)
+        (recorder._wav, recorder._audio_stop, recorder._audio_ready,
+         recorder._audio_ok, recorder._default_output_info,
+         recorder._loopback_device, recorder._log,
+         recorder.pyaudio.PyAudio, recorder.AUDIO_WATCH_SECONDS,
+         recorder.AUDIO_STALL_TICKS,
+         recorder.AUDIO_REOPEN_SECONDS) = original
+    check(not thread.is_alive(), "manual loopback did not stop")
+    with wave.open(str(stream_path), "rb") as wav:
+        data = wav.readframes(wav.getnframes())
+    for name, tone in (("start", tone_a), ("switch", tone_b),
+                       ("stall", tone_c)):
+        check(tone in data, f"audio after {name} was lost")
+
+
 def test_audio_cut_ranges(root):
     import recorder
     data = bytes(range(20))
@@ -4421,6 +4539,7 @@ def main():
              test_audio_args, test_pcm_tail, test_audio_cut_ranges,
              test_loopback_follows_current_endpoint,
              test_buffer_audio_reopens_a_silent_stream,
+             test_manual_audio_reopens_on_switch_and_stall,
              test_record_audio_cut,
              test_pcm_tail_cuts, test_pcm_tail_long_cut,
              test_mic_tail_ignores_the_previous_session,
