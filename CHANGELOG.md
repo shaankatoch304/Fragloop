@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.12 - 2026-12-19
+
+- Audio capture recovers from more failures: manual loopback follows an output
+  switch and reopens a stream that stays silent, a stalled microphone stream
+  is reopened, and turning the microphone off after a stream error closes its
+  PCM chunk instead of leaving it open.
+- Saving a buffer clip survives a mux timeout and falls back to the video-only
+  `.mkv`, a stopped encoder is waited for before muxing, and a failed recording
+  start releases its audio claims and joins the capture threads it started.
+- A screenshot rename retry no longer overwrites an earlier screenshot with
+  the same timestamp.
+- Studio keeps the windowed size when a maximized window is reopened, retries a
+  failed clip duration probe instead of caching zero, flushes a pending bitrate
+  change when Preferences closes, and keeps an open trim dialog alive when the
+  library refreshes.
+
 ## 0.4.11 - 2026-12-18
 
 - Saved replays no longer lose system audio after switching playback devices.
