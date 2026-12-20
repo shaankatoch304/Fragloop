@@ -2644,10 +2644,10 @@ class TrimTimeline(QWidget):
         self.drop_split()
         seconds = self.time_at(x - self._grab)
         if self._drag == "start":
-            self.start = min(seconds, self.end)
+            self.start = min(seconds, max(0.0, self.end - 0.05))
             self.playhead = self.start
         else:
-            self.end = max(seconds, self.start)
+            self.end = max(seconds, min(self.total, self.start + 0.05))
             self.playhead = self.end
         self._ensure_visible(self.playhead, 0.0)
         # Keep the dragged edge under the cursor even if the view scrolled.
