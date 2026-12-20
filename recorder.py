@@ -1373,8 +1373,13 @@ def _buffer_supervisor():
 
 
 def _buffer_start():
+    with _buffer_lock:
+        return _buffer_start_locked()
+
+
+def _buffer_start_locked():
     global _buffer_on, _buffer_thread, _buf_audio_thread, _mic_thread
-    if _quitting or _save_lock.locked():
+    if _quitting or _save_lock.locked() or _buffer_on:
         return False
     for t in (_buffer_thread, _buf_audio_thread, _mic_thread):
         if t and t.is_alive():
@@ -1426,6 +1431,7 @@ def _buffer_stop_all():
 _save_lock = threading.Lock()
 _shot_lock = threading.Lock()
 _recover_lock = threading.Lock()
+_buffer_lock = threading.Lock()
 
 
 def _recover_buffer():
@@ -1780,6 +1786,8 @@ def _toggle_buffer(icon=None, item=None):
     elif _save_lock.locked():
         _notify("Replay save in progress - try again")
     elif _buffer_start():
+        _notify("Replay buffer on")
+    elif _buffer_on:
         _notify("Replay buffer on")
     elif _buffer_thread and _buffer_thread.is_alive():
         _notify("Replay buffer is still stopping - try again")
