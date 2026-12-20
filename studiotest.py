@@ -5171,6 +5171,37 @@ def test_timeline_clear_without_split(root):
           "clearing an absent split changed the range")
     check(not seen, "clearing an absent split emitted a change")
 
+def test_preview_loader_drops_superseded_frame(root):
+    started = threading.Event()
+    release = threading.Event()
+    frames, calls = [], []
+
+    def fake_extract(path, seconds, width):
+        calls.append(seconds)
+        if seconds == 1.0:
+            started.set()
+            release.wait(2)
+        return QImage(8, 8, QImage.Format_RGB32)
+
+    original = studio.extract_frame
+    studio.extract_frame = fake_extract
+    loader = studio._PreviewLoader(Path("preview.mp4"))
+    loader.frame_ready.connect(lambda seconds, image: frames.append(seconds))
+    try:
+        loader.request(1.0)
+        check(started.wait(1), "preview worker never started")
+        loader.request(2.0)
+        release.set()
+        check(wait_for(lambda: frames, 2), f"no preview frame: {frames!r}")
+        app.processEvents()
+        check(frames == [2.0], f"a stale preview frame was shown: {frames!r}")
+        check(calls == [1.0, 2.0], f"preview requests {calls!r}")
+    finally:
+        release.set()
+        loader.stop()
+        studio.extract_frame = original
+
+
 def test_preview_canvas_clears_image(root):
     canvas = studio.PreviewCanvas()
     canvas.resize(120, 60)
@@ -5418,6 +5449,7 @@ def main():
              test_timeline_commit_without_split,
              test_timeline_clear_without_split,
              test_preview_canvas_clears_image,
+             test_preview_loader_drops_superseded_frame,
              test_cached_thumbnail_missing_source,
              test_cache_names_missing_source,
              test_prune_thumb_cache_without_cache_dir,
