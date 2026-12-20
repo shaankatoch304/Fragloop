@@ -5060,6 +5060,69 @@ def test_replay_save_drops_a_vanished_segment(root):
           f"a vanished segment kept the replay from saving: {seen!r}")
 
 
+def test_replay_save_survives_stat_race(root):
+    import recorder
+    replay = root / "replay-race"
+    replay.mkdir()
+    old = root / "replay-race-old.mkv"
+    old.write_bytes(b"segment")
+    past = time.time() - 5
+    os.utime(old, (past, past))
+    stamp = old.stat()
+
+    class Vanishing:
+        name = "buf_race.mkv"
+
+        def __init__(self):
+            self.calls = 0
+
+        def stat(self):
+            self.calls += 1
+            if self.calls > 1:
+                raise OSError("segment vanished")
+            return stamp
+
+    newest = Vanishing()
+    seen = {}
+
+    def mux(chosen, listfile, part):
+        seen["chosen"] = list(chosen)
+        part.write_bytes(b"muxed")
+        return 1.0
+
+    original = (recorder._closed_segments, recorder._save_segments,
+                recorder._mux_buffer_segments, recorder._log,
+                recorder._notify, recorder.REPLAY_DIR, recorder.BUFFER_DIR,
+                recorder.OUT_DIR, recorder._buffer_on, recorder._quitting,
+                recorder._save_lock)
+    notices = []
+    recorder._closed_segments = lambda: [old, newest]
+    recorder._save_segments = lambda: 10
+    recorder._mux_buffer_segments = mux
+    recorder._log = lambda text: None
+    recorder._notify = notices.append
+    recorder.REPLAY_DIR = replay
+    recorder.BUFFER_DIR = root
+    recorder.OUT_DIR = root
+    recorder._buffer_on = True
+    recorder._quitting = False
+    recorder._save_lock = threading.Lock()
+    try:
+        recorder._save_replay()
+    finally:
+        (recorder._closed_segments, recorder._save_segments,
+         recorder._mux_buffer_segments, recorder._log, recorder._notify,
+         recorder.REPLAY_DIR, recorder.BUFFER_DIR, recorder.OUT_DIR,
+         recorder._buffer_on, recorder._quitting,
+         recorder._save_lock) = original
+    check(seen.get("chosen") == [old, newest],
+          f"a segment vanishing between stats blocked the save: {seen!r}")
+    check(newest.calls == 1,
+          f"replay save probed the newest segment {newest.calls} times")
+    check(any("Saved" in n for n in notices),
+          f"no saved notice after the stat race: {notices!r}")
+
+
 def test_mux_skips_a_vanished_segment(root):
     import recorder
     good = root / "mux-good-segment.mkv"
@@ -5571,6 +5634,7 @@ def main():
              test_screenshot_rename_failure_keeps_capture,
              test_screenshot_retry_never_overwrites_an_older_capture,
              test_replay_save_drops_a_vanished_segment,
+             test_replay_save_survives_stat_race,
              test_mux_skips_a_vanished_segment,
              test_seek_bar_zero_length,
              test_seek_bar_value_clamps,
