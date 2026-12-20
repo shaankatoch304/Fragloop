@@ -2349,6 +2349,34 @@ def test_replay_off_starts_buffer(root):
          recorder._quitting) = original
 
 
+def test_recover_buffer_stops_after_quit(root):
+    import recorder
+    original = (recorder._quitting, recorder._recording, recorder._buffer_on,
+                recorder._buffer_start, recorder._notify, recorder._recover_lock,
+                recorder._save_lock)
+    calls, notices = [], []
+    recorder._quitting = True
+    recorder._recording = False
+    recorder._buffer_on = False
+    real_start = recorder._buffer_start
+    recorder._buffer_start = lambda: calls.append(True) or True
+    recorder._notify = notices.append
+    recorder._recover_lock = threading.Lock()
+    recorder._save_lock = threading.Lock()
+    try:
+        recorder._recover_buffer()
+        recorder._save_replay()
+        check(not calls, "replay buffer restarted after quit")
+        check(notices == [], f"notified during quit: {notices!r}")
+        check(real_start() is False, "buffer start ignored quit")
+        check(not recorder._buffer_on,
+              "buffer marked itself on after quit")
+    finally:
+        (recorder._quitting, recorder._recording, recorder._buffer_on,
+         recorder._buffer_start, recorder._notify, recorder._recover_lock,
+         recorder._save_lock) = original
+
+
 def test_replay_off_during_recording(root):
     import recorder
     original = (recorder._recording, recorder._buffer_start,
@@ -5249,6 +5277,7 @@ def main():
              test_failed_start_releases_buffer_audio_claim,
              test_buffer_failure_stops_audio,
              test_replay_off_starts_buffer,
+             test_recover_buffer_stops_after_quit,
              test_replay_off_during_recording,
              test_screenshot_cleanup_failure,
              test_screenshot_runs_one_at_a_time,
