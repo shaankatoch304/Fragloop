@@ -5091,6 +5091,21 @@ def test_timeline_trim_keeps_minimum_range(root):
     timeline.deleteLater()
     app.processEvents()
 
+
+def test_short_clip_can_zoom(root):
+    timeline = studio.TrimTimeline(1.0)
+    timeline.resize(801, 200)
+    fit = timeline.pps()
+    check(fit > 400.0, f"test clip already fits below the old cap: {fit}")
+    timeline.set_zoom(0.5)
+    half = timeline.pps()
+    check(half > fit, f"zooming a short clip did nothing: {fit} -> {half}")
+    timeline.set_zoom(1.0)
+    check(timeline.pps() > half, "short clip zoom did not increase")
+    timeline.close()
+    timeline.deleteLater()
+    app.processEvents()
+
 def test_timeline_keep_without_split(root):
     timeline = studio.TrimTimeline(10.0)
     seen = []
@@ -5358,6 +5373,7 @@ def main():
              test_seek_bar_leave_clears_hover,
              test_timeline_zero_length_is_stable,
              test_timeline_trim_keeps_minimum_range,
+             test_short_clip_can_zoom,
              test_timeline_keep_without_split,
              test_timeline_commit_without_split,
              test_timeline_clear_without_split,
