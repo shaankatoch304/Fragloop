@@ -5624,6 +5624,95 @@ def test_buffer_start_is_serialized(root):
         recorder._buffer_cuts[:] = original[16]
 
 
+def test_stop_survives_temp_file_stat_race(root):
+    import recorder
+    video = root / "stop-stat-video.mkv"
+    video.write_bytes(b"raw video")
+    final_saved = root / "stop-stat-saved.mp4"
+    final_empty = root / "stop-stat-empty.mp4"
+    notices, logs = [], []
+
+    class Vanished:
+        def exists(self):
+            return True
+
+        def stat(self):
+            raise OSError("file vanished")
+
+        def unlink(self, missing_ok=False):
+            pass
+
+    original = (recorder._proc, recorder._recording, recorder._wav,
+                recorder._audio_ok, recorder._audio_thread,
+                recorder._mic_manual, recorder._manual_segments,
+                recorder._manual_first, recorder._manual_video_keep,
+                recorder._manual_audio_keep, recorder._video, recorder._final,
+                recorder._video_started, recorder._audio_from_buffer,
+                recorder._mic_from_buffer, recorder._icon, recorder._notify,
+                recorder._log, recorder.subprocess.run,
+                recorder._audio_stop.is_set())
+    recorder._notify = notices.append
+    recorder._log = logs.append
+
+    def fake_run(cmd, **kwargs):
+        Path(cmd[-1]).write_bytes(b"muxed")
+        return SimpleNamespace(returncode=0)
+
+    recorder.subprocess.run = fake_run
+
+    def reset():
+        recorder._proc = None
+        recorder._recording = True
+        recorder._wav = None
+        recorder._audio_ok = False
+        recorder._audio_thread = None
+        recorder._mic_manual = False
+        recorder._manual_segments = None
+        recorder._manual_first = None
+        recorder._manual_video_keep = False
+        recorder._manual_audio_keep = False
+        recorder._video_started = 0.0
+        recorder._audio_from_buffer = False
+        recorder._mic_from_buffer = False
+        recorder._icon = None
+        recorder._video = Vanished()
+        recorder._final = final_empty
+
+    try:
+        reset()
+        try:
+            recorder._stop_locked()
+        except OSError as e:
+            raise AssertionError(f"stop crashed on a vanished video: {e!r}")
+        check("Nothing recorded - see recorder.log" in notices,
+              f"vanished video gave no notice: {notices!r}")
+        reset()
+        recorder._video = video
+        recorder._final = final_saved
+        recorder._wav = Vanished()
+        notices.clear()
+        try:
+            recorder._stop_locked()
+        except OSError as e:
+            raise AssertionError(f"stop crashed on a vanished wav: {e!r}")
+        check(any("Saved" in n for n in notices),
+              f"vanished wav prevented saving the video: {notices!r}")
+        check(final_saved.exists(), "video-only save did not produce the clip")
+    finally:
+        (recorder._proc, recorder._recording, recorder._wav,
+         recorder._audio_ok, recorder._audio_thread, recorder._mic_manual,
+         recorder._manual_segments, recorder._manual_first,
+         recorder._manual_video_keep, recorder._manual_audio_keep,
+         recorder._video, recorder._final, recorder._video_started,
+         recorder._audio_from_buffer, recorder._mic_from_buffer,
+         recorder._icon, recorder._notify, recorder._log,
+         recorder.subprocess.run) = original[:19]
+        if original[19]:
+            recorder._audio_stop.set()
+        else:
+            recorder._audio_stop.clear()
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -5667,6 +5756,7 @@ def main():
              test_manual_clip_uses_buffer, test_clip_segments_edges,
              test_manual_save_holds_the_save_lock,
              test_stop_keeps_video_when_rename_fails,
+             test_stop_survives_temp_file_stat_race,
              test_stop_waits_for_killed_encoder,
              test_buffer_save_keeps_clip_when_rename_fails,
              test_replay_save_keeps_clip_when_rename_fails,
