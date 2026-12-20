@@ -2204,7 +2204,8 @@ class TrimTimeline(QWidget):
         return (self.width() - 1) / self.total
 
     def _max_pps(self):
-        return max(400.0, self._fit_pps())
+        # A short clip already fits above 400 pps; leave it zoom room too.
+        return max(400.0, self._fit_pps() * 4.0)
 
     def pps(self):
         fit = self._fit_pps()
