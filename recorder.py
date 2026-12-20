@@ -1374,7 +1374,7 @@ def _buffer_supervisor():
 
 def _buffer_start():
     global _buffer_on, _buffer_thread, _buf_audio_thread, _mic_thread
-    if _save_lock.locked():
+    if _quitting or _save_lock.locked():
         return False
     for t in (_buffer_thread, _buf_audio_thread, _mic_thread):
         if t and t.is_alive():
@@ -1424,6 +1424,8 @@ _recover_lock = threading.Lock()
 
 def _recover_buffer():
     """Start the buffer after a stop; serialized so a double press is safe."""
+    if _quitting:
+        return
     if not _recover_lock.acquire(blocking=False):
         _notify("Replay buffer is starting - try Alt+P again shortly")
         return
