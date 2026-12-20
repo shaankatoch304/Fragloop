@@ -1605,27 +1605,29 @@ def _save_replay():
             return
         segs = _closed_segments()
         # A segment pruned from under us must not fail the whole save; the
-        # ones that are still on disk are enough for a replay.
-        while segs:
+        # ones that are still on disk are enough for a replay. Capture each
+        # stat once so the newest cannot vanish before the age check.
+        existing = []
+        for p in segs:
             try:
-                segs[-1].stat()
-                break
+                existing.append((p, p.stat()))
             except OSError:
-                segs.pop()
+                pass
         # An open segment's mtime keeps moving while concat reads it, which
         # made one replay play ~0.1 s late. Use only finished segments.
-        if segs and time.time() - segs[-1].stat().st_mtime < 0.3:
-            segs = segs[:-1]
-        chosen = segs[-_save_segments():]
+        if existing and time.time() - existing[-1][1].st_mtime < 0.3:
+            existing = existing[:-1]
+        chosen = existing[-_save_segments():]
         if not chosen:
             _log("replay save skipped: no segments yet")
             _notify("Buffer still filling - try again shortly")
             return
-        _log(f"replay save: {len(chosen)} segments, newest {chosen[-1].name}, "
-             f"age {time.time() - chosen[-1].stat().st_mtime:.1f}s")
+        chosen_paths = [p for p, _ in chosen]
+        _log(f"replay save: {len(chosen)} segments, newest {chosen[-1][0].name}, "
+             f"age {time.time() - chosen[-1][1].st_mtime:.1f}s")
         # Leave room for the MP4 plus a copy's worth of headroom: filling the
         # disk mid-save leaves a broken clip in the replay folder.
-        need = sum(p.stat().st_size for p in chosen) * 2 + 2 * 2**30
+        need = sum(st.st_size for _, st in chosen) * 2 + 2 * 2**30
         try:
             free = shutil.disk_usage(OUT_DIR).free
             if free < need:
@@ -1652,7 +1654,7 @@ def _save_replay():
             pass  # the mux will report the real failure
         listfile = BUFFER_DIR / f"list_{stamp}.txt"
         _notify("Saving last minutes...")
-        dur = _mux_buffer_segments(chosen, listfile, part)
+        dur = _mux_buffer_segments(chosen_paths, listfile, part)
         if dur:
             try:
                 os.replace(part, out)
@@ -1660,7 +1662,7 @@ def _save_replay():
                 # A player or scanner holding the target must not lose the
                 # finished replay; keep it as the .mkv fallback.
                 _log(f"replay rename failed: {e!r}")
-                if _concat_only(chosen, listfile, out.with_suffix(".mkv")):
+                if _concat_only(chosen_paths, listfile, out.with_suffix(".mkv")):
                     _log(f"replay kept as {out.stem}.mkv")
                     _notify("Saved as .mkv (rename failed)")
                 else:
