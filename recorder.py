@@ -1698,11 +1698,14 @@ def _screenshot(icon=None, item=None):
 
 
 def _take_screenshot():
-    if not _shot_lock.acquire(blocking=False):
-        # Two captures in the same second used to fight over one temp name.
-        _notify("Screenshot already in progress")
+    if _quitting or not _shot_lock.acquire(blocking=False):
+        if not _quitting:
+            # Two captures in the same second used to fight over one temp name.
+            _notify("Screenshot already in progress")
         return
     try:
+        if _quitting:
+            return
         stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         # A cleanup tool can remove the folder while the engine runs; ffmpeg
         # would then fail with nowhere to write.
@@ -2200,6 +2203,10 @@ def _hotkey_loop():
 def _quit(icon=None, item=None):
     global _quitting
     _quitting = True
+    # A screenshot's ffmpeg runs outside _lock; wait it out so quit does not
+    # leave a .part.png or orphan process behind.
+    with _shot_lock:
+        pass
     # Wait for an in-flight start/stop so quitting cannot leave an orphan
     # ffmpeg writing after the engine exits.
     with _lock:
