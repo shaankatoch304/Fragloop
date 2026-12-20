@@ -25,7 +25,8 @@ from PySide6.QtCore import (QByteArray, QEasingCurve, QEvent,
 from PySide6.QtGui import (QColor, QCursor, QDrag, QGuiApplication, QIcon,
                            QImage, QImageReader, QKeySequence, QPainter,
                            QPainterPath, QPen, QPixmap, QPolygonF, QShortcut)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox,
+                               QComboBox, QDialog,
                                QFrame, QGraphicsOpacityEffect, QHBoxLayout,
                                QLabel, QListWidget, QListWidgetItem,
                                QMainWindow, QMenu, QMessageBox, QPushButton,
@@ -2856,13 +2857,16 @@ class TrimDialog(QDialog):
                           ("O", self.set_end_here),
                           ("S", self.split_here),
                           ("A", self.add_range),
-                          ("Space", self.toggle_play),
                           ("Ctrl+Z", self.undo_edit),
                           ("Ctrl+Shift+Z", self.redo_edit),
                           ("Ctrl+Y", self.redo_edit),
                           ("Delete", self._delete_side),
                           ("Backspace", self._delete_side)):
             QShortcut(QKeySequence(key), self).activated.connect(slot)
+        self._space = QShortcut(QKeySequence("Space"), self)
+        self._space.activated.connect(self.toggle_play)
+        QApplication.instance().focusChanged.connect(self._sync_space)
+        self._sync_space(None, QApplication.focusWidget())
         for key, delta in (("Left", -0.1), ("Right", 0.1),
                            ("Shift+Left", -1.0), ("Shift+Right", 1.0)):
             QShortcut(QKeySequence(key), self).activated.connect(
@@ -2890,6 +2894,10 @@ class TrimDialog(QDialog):
         self._range_changed(0.0, self.total)
         self._update_clock()
         self._update_history()
+
+    def _sync_space(self, old, new):
+        # A focused button owns Space; everywhere else it plays the selection.
+        self._space.setEnabled(not isinstance(new, QAbstractButton))
 
     def _range_changed(self, start, end):
         self.in_pill.setText(f"IN  {format_time(start)}")
