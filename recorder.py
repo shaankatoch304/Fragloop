@@ -1803,10 +1803,15 @@ def _start():
     global _mic_thread, _video_started, _manual_audio_keep
     global _manual_video_keep, _manual_segments, _manual_first
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    BUFFER_DIR.mkdir(parents=True, exist_ok=True)
-    # The folders are made at startup too, but a cleanup tool can remove them
-    # while the engine runs and then ffmpeg has nowhere to write.
-    RECORD_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        BUFFER_DIR.mkdir(parents=True, exist_ok=True)
+        # The folders are made at startup too, but a cleanup tool can remove them
+        # while the engine runs and then ffmpeg has nowhere to write.
+        RECORD_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        _log(f"recording did not start: {e!r}")
+        _notify("Recording could not start - see recorder.log")
+        return
     if not _has_room(RECORD_DIR, RECORD_MIN_FREE):
         _log("recording not started: low disk space")
         _notify("Not enough disk space to start recording")
