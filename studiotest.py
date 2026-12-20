@@ -5354,6 +5354,71 @@ def test_bitrate_settled_respects_stop(root):
         recorder._buffer_stop.clear()
         recorder._video_bitrate = original_rate
 
+def test_quit_waits_for_screenshot(root):
+    import recorder
+    folder = root / "quit-shot"
+    folder.mkdir()
+    original = (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+                recorder._log, recorder._shot_lock, recorder._quitting,
+                recorder._recording, recorder._lock, recorder._icon,
+                recorder._buffer_stop_all, recorder._wait_for_save)
+    started, release, calls = threading.Event(), threading.Event(), []
+
+    def run(*args, **kwargs):
+        calls.append(True)
+        started.set()
+        release.wait(5)
+        return SimpleNamespace(returncode=1)
+
+    class Icon:
+        stopped = False
+
+        def stop(self):
+            self.stopped = True
+
+    icon = Icon()
+    recorder.SHOT_DIR = folder
+    recorder.subprocess.run = run
+    recorder._notify = lambda text: None
+    recorder._log = lambda text: None
+    recorder._shot_lock = threading.Lock()
+    recorder._quitting = False
+    recorder._recording = False
+    recorder._lock = threading.Lock()
+    recorder._icon = icon
+    recorder._buffer_stop_all = lambda: None
+    recorder._wait_for_save = lambda: None
+    first = threading.Thread(target=recorder._take_screenshot, daemon=True)
+    quitter = threading.Thread(target=recorder._quit, daemon=True)
+    try:
+        first.start()
+        check(started.wait(2), "the screenshot did not start")
+        quitter.start()
+        deadline = time.monotonic() + 1
+        while not recorder._quitting and time.monotonic() < deadline:
+            time.sleep(0.01)
+        check(recorder._quitting, "quit did not start")
+        quitter.join(0.2)
+        check(quitter.is_alive(), "quit returned while a screenshot was running")
+        check(not icon.stopped, "quit stopped the tray mid-screenshot")
+        release.set()
+        first.join(5)
+        quitter.join(5)
+        check(not quitter.is_alive(), "quit did not finish after the screenshot")
+        check(icon.stopped, "quit did not stop the tray")
+        before = list(calls)
+        recorder._take_screenshot()
+        check(calls == before, "a screenshot started after quit")
+    finally:
+        release.set()
+        first.join(5)
+        quitter.join(5)
+        (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+         recorder._log, recorder._shot_lock, recorder._quitting,
+         recorder._recording, recorder._lock, recorder._icon,
+         recorder._buffer_stop_all, recorder._wait_for_save) = original
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -5415,6 +5480,7 @@ def main():
              test_screenshot_runs_one_at_a_time,
              test_screenshot_recreates_shot_folder,
              test_screenshot_reports_blocked_folder,
+             test_quit_waits_for_screenshot,
              test_recording_room_check,
              test_recording_path_avoids_collisions,
              test_log_rotation, test_zero_size_text,
