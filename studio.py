@@ -1825,11 +1825,13 @@ class _PreviewLoader(QObject):
         self.path = path
         self._wake = threading.Condition()
         self._seconds = None
+        self._gen = 0
         self._stop = False
         threading.Thread(target=self._run, daemon=True).start()
 
     def request(self, seconds):
         with self._wake:
+            self._gen += 1
             self._seconds = seconds
             self._wake.notify()
 
@@ -1846,9 +1848,13 @@ class _PreviewLoader(QObject):
                 if self._stop:
                     return
                 seconds, self._seconds = self._seconds, None
+                gen = self._gen
             image = extract_frame(self.path, seconds, 760)
             if image is None:
                 continue
+            with self._wake:
+                if self._stop or self._gen != gen:
+                    continue  # a newer seek already replaced this one
             try:
                 self.frame_ready.emit(seconds, image)
             except RuntimeError:
