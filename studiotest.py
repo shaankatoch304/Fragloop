@@ -2812,6 +2812,31 @@ def test_trim_space_uses_the_focused_button(root):
             app.processEvents()
 
 
+def test_strip_request_avoids_decoding_cache(root):
+    folder = root / "strip-request"
+    folder.mkdir()
+    clip = folder / "clip.mp4"
+    clip.write_bytes(b"x")
+    studio.THUMB_DIR.mkdir(parents=True, exist_ok=True)
+    dest = studio.strip_cache_path(clip)
+    sheet = QImage(studio.STRIP_WIDTH * studio.STRIP_FRAMES, 90,
+                   QImage.Format_RGB32)
+    sheet.fill(0x2a3340)
+    check(dest is not None and sheet.save(str(dest)),
+          "could not write the strip cache")
+    calls = []
+    original = (studio.load_image, studio.build_strip)
+    studio.load_image = lambda path: calls.append(("load", path))
+    studio.build_strip = lambda *a, **k: calls.append(("build", a))
+    cache = studio.StripCache()
+    try:
+        cache.request(clip)
+        check(not calls, f"StripCache decoded on request: {calls!r}")
+    finally:
+        studio.load_image, studio.build_strip = original
+        dest.unlink(missing_ok=True)
+
+
 def test_trim_dialog_outlives_its_row(root):
     with sandboxed_studio(root, "trim-dialog-parent") as win:
         clip = studio.RECORD_DIR / "trim-dialog-parent.mp4"
@@ -5410,6 +5435,7 @@ def main():
              test_trim_rename_failure_keeps_output,
              test_trim_path_skips_part_files,
              test_strip_cache, test_strip_frame_failures_keep_positions,
+             test_strip_request_avoids_decoding_cache,
              test_corrupt_strip_cache_is_rebuilt,
              test_narrow_strip_cache_is_rebuilt,
              test_video_args, test_encoder_fallback, test_capture_fps,
