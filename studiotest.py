@@ -2075,6 +2075,39 @@ def test_start_recreates_record_folder(root):
             event.set() if was_set else event.clear()
 
 
+def test_start_reports_blocked_folder(root):
+    import recorder
+    folder = root / "blocked-start"
+    folder.mkdir()
+    blocked = folder / "not-a-folder"
+    blocked.write_text("x")
+    original = (recorder.BUFFER_DIR, recorder.RECORD_DIR, recorder._notify,
+                recorder._log, recorder._recording)
+    notices, logs = [], []
+    recorder._notify = notices.append
+    recorder._log = logs.append
+    recorder._recording = False
+    try:
+        for attr, good in (("BUFFER_DIR", "RECORD_DIR"),
+                           ("RECORD_DIR", "BUFFER_DIR")):
+            setattr(recorder, attr, blocked)
+            other = folder / f"good-{attr}"
+            other.mkdir()
+            setattr(recorder, good, other)
+            notices.clear()
+            try:
+                recorder._start()
+            except OSError as e:
+                raise AssertionError(f"blocked {attr} raised {e!r}")
+            check(any("could not start" in n for n in notices),
+                  f"blocked {attr} gave no notice: {notices!r}")
+            check(not recorder._recording,
+                  f"blocked {attr} marked the recorder recording")
+    finally:
+        (recorder.BUFFER_DIR, recorder.RECORD_DIR, recorder._notify,
+         recorder._log, recorder._recording) = original
+
+
 def test_failed_start_stops_capture(root):
     import recorder
     original = (recorder._mic_loop, recorder._audio_loop, recorder._mic_setting,
@@ -5208,6 +5241,7 @@ def main():
              test_buffer_save_keeps_clip_when_rename_fails,
              test_replay_save_keeps_clip_when_rename_fails,
              test_start_recreates_record_folder,
+             test_start_reports_blocked_folder,
              test_mux_mic_failure_cleans_audio,
              test_mux_failure_cleans_audio_tails,
              test_buffer_mux_timeout_still_saves_video,
