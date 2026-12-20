@@ -2067,7 +2067,12 @@ def _stop_locked():
             _manual_video_keep = False
             _manual_audio_keep = False
         return
-    if not (_video and _video.exists() and _video.stat().st_size):
+    try:
+        has_video = (_video and _video.exists()
+                     and _video.stat().st_size)
+    except OSError:
+        has_video = False
+    if not has_video:
         _manual_audio_keep = False
         _notify("Nothing recorded - see recorder.log")
         return
@@ -2102,7 +2107,11 @@ def _stop_locked():
         pass  # the mux will report the real failure
     cmd = [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
            "-i", str(_video)]
-    loop = _wav if _wav and _wav.exists() and _wav.stat().st_size > 44 else None
+    try:
+        loop = (_wav if _wav and _wav.exists()
+                and _wav.stat().st_size > 44 else None)
+    except OSError:
+        loop = None
     ain, amap = _audio_args(loop, mic)
     cmd += ain + amap
     if ain:
