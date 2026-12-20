@@ -5419,6 +5419,46 @@ def test_quit_waits_for_screenshot(root):
          recorder._buffer_stop_all, recorder._wait_for_save) = original
 
 
+def test_buffer_start_reports_blocked_folder(root):
+    import recorder
+    folder = root / "blocked-buffer"
+    folder.mkdir()
+    blocked = folder / "not-a-folder"
+    blocked.write_text("x")
+    original = (recorder.BUFFER_DIR, recorder._notify, recorder._log,
+                recorder._buffer_on, recorder._quitting, recorder._save_lock,
+                recorder._buffer_thread, recorder._buf_audio_thread,
+                recorder._mic_thread)
+    notices, logs = [], []
+    recorder.BUFFER_DIR = blocked
+    recorder._notify = notices.append
+    recorder._log = logs.append
+    recorder._buffer_on = False
+    recorder._quitting = False
+    recorder._save_lock = threading.Lock()
+    recorder._buffer_thread = None
+    recorder._buf_audio_thread = None
+    recorder._mic_thread = None
+    try:
+        check(recorder._buffer_start() is False,
+              "blocked buffer folder reported the buffer started")
+        check(any("did not start" in line for line in logs),
+              f"blocked buffer folder was not logged: {logs!r}")
+        notices.clear()
+        recorder._toggle_buffer()
+        check(any("could not start" in n for n in notices),
+              f"blocked buffer folder gave no notice: {notices!r}")
+        check(not any("still stopping" in n for n in notices),
+              f"blocked buffer folder blamed a stop: {notices!r}")
+        check(not recorder._buffer_on,
+              "blocked buffer folder marked the buffer on")
+    finally:
+        (recorder.BUFFER_DIR, recorder._notify, recorder._log,
+         recorder._buffer_on, recorder._quitting, recorder._save_lock,
+         recorder._buffer_thread, recorder._buf_audio_thread,
+         recorder._mic_thread) = original
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -5481,6 +5521,7 @@ def main():
              test_screenshot_recreates_shot_folder,
              test_screenshot_reports_blocked_folder,
              test_quit_waits_for_screenshot,
+             test_buffer_start_reports_blocked_folder,
              test_recording_room_check,
              test_recording_path_avoids_collisions,
              test_log_rotation, test_zero_size_text,
