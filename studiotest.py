@@ -5522,6 +5522,108 @@ def test_buffer_start_reports_blocked_folder(root):
          recorder._mic_thread) = original
 
 
+def test_buffer_start_is_serialized(root):
+    import recorder
+    folder = root / "buffer-start-race"
+    folder.mkdir()
+    entered_lock = threading.Lock()
+    entered = []
+    second_entered = threading.Event()
+    started = []
+    release = threading.Event()
+
+    class Dir:
+        def mkdir(self, *args, **kwargs):
+            with entered_lock:
+                entered.append(True)
+                first = len(entered) == 1
+                if not first:
+                    second_entered.set()
+            folder.mkdir(*args, **kwargs)
+            if first:
+                second_entered.wait(0.5)
+
+        def iterdir(self):
+            return folder.iterdir()
+
+    def target(kind):
+        started.append((kind, threading.current_thread()))
+        release.wait(3)
+
+    original = (recorder.BUFFER_DIR, recorder._buffer_supervisor,
+                recorder._buffer_audio_loop, recorder._mic_loop,
+                recorder._buffer_on, recorder._buffer_thread,
+                recorder._buf_audio_thread, recorder._mic_thread,
+                recorder._quitting, recorder._save_lock, recorder._buffer_lock,
+                recorder._log, recorder._notify, recorder._buffer_stop.is_set(),
+                recorder._buf_audio_stop.is_set(), recorder._mic_stop.is_set(),
+                list(recorder._buffer_cuts))
+    logs = []
+    recorder.BUFFER_DIR = Dir()
+    recorder._buffer_supervisor = lambda: target("video")
+    recorder._buffer_audio_loop = lambda: target("audio")
+    recorder._mic_loop = lambda: target("mic")
+    recorder._buffer_on = False
+    recorder._buffer_thread = None
+    recorder._buf_audio_thread = None
+    recorder._mic_thread = None
+    recorder._quitting = False
+    recorder._save_lock = threading.Lock()
+    recorder._buffer_lock = threading.Lock()
+    recorder._log = logs.append
+    recorder._notify = lambda text: None
+    go = threading.Event()
+    results = []
+
+    def call():
+        go.wait(2)
+        results.append(recorder._buffer_start())
+
+    workers = [threading.Thread(target=call, daemon=True) for _ in range(2)]
+    try:
+        for worker in workers:
+            worker.start()
+        go.set()
+        for worker in workers:
+            worker.join(5)
+        check(all(not worker.is_alive() for worker in workers),
+              "parallel buffer starts hung")
+        deadline = time.monotonic() + 2
+        last = -1
+        stable_since = time.monotonic()
+        while time.monotonic() < deadline:
+            count = len(started)
+            if count != last:
+                last = count
+                stable_since = time.monotonic()
+            elif time.monotonic() - stable_since >= 0.1:
+                break
+            time.sleep(0.01)
+        kinds = sorted(kind for kind, _ in started)
+        check(kinds == ["audio", "mic", "video"],
+              f"parallel buffer starts launched extra threads: {kinds!r}")
+        check(results.count(True) == 1,
+              f"both buffer starts reported success: {results!r}")
+        check(logs.count("replay buffer started") == 1,
+              f"buffer logged more than one start: {logs!r}")
+        check(recorder._buffer_on, "buffer did not stay on")
+    finally:
+        release.set()
+        for _, thread in list(started):
+            thread.join(2)
+        (recorder.BUFFER_DIR, recorder._buffer_supervisor,
+         recorder._buffer_audio_loop, recorder._mic_loop,
+         recorder._buffer_on, recorder._buffer_thread,
+         recorder._buf_audio_thread, recorder._mic_thread,
+         recorder._quitting, recorder._save_lock, recorder._buffer_lock,
+         recorder._log, recorder._notify) = original[:13]
+        for event, was_set in ((recorder._buffer_stop, original[13]),
+                               (recorder._buf_audio_stop, original[14]),
+                               (recorder._mic_stop, original[15])):
+            event.set() if was_set else event.clear()
+        recorder._buffer_cuts[:] = original[16]
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -5585,6 +5687,7 @@ def main():
              test_screenshot_reports_blocked_folder,
              test_quit_waits_for_screenshot,
              test_buffer_start_reports_blocked_folder,
+             test_buffer_start_is_serialized,
              test_recording_room_check,
              test_recording_path_avoids_collisions,
              test_log_rotation, test_zero_size_text,
