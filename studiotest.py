@@ -2773,6 +2773,45 @@ def test_clip_date_out_of_range(root):
               f"out-of-range mtime {stamp!r} showed {text!r}")
 
 
+def test_trim_space_uses_the_focused_button(root):
+    clip = root / "space-trim.mkv"
+    clip.write_bytes(b"x")
+    original_warn = studio.TrimDialog._warn
+    original_frame = studio.extract_frame
+    studio.TrimDialog._warn = lambda self, message: None
+    studio.extract_frame = lambda path, seconds, width: None
+    dialog = None
+    try:
+        dialog = studio.TrimDialog(clip, 10.0)
+        dialog.show()
+        dialog.activateWindow()
+        app.processEvents()
+        dialog.add.setFocus(Qt.OtherFocusReason)
+        app.processEvents()
+        check(QApplication.focusWidget() is dialog.add,
+              f"could not focus Add clip: {QApplication.focusWidget()!r}")
+        QTest.keyClick(dialog.add, Qt.Key_Space)
+        app.processEvents()
+        check(len(dialog.segments) == 1,
+              "Space did not activate the focused button")
+        dialog.timeline.setFocus(Qt.OtherFocusReason)
+        app.processEvents()
+        check(QApplication.focusWidget() is dialog.timeline,
+              f"could not focus the timeline: {QApplication.focusWidget()!r}")
+        QTest.keyClick(dialog.timeline, Qt.Key_Space)
+        app.processEvents()
+        check(dialog.timer.isActive(), "Space did not start playback")
+        dialog.timer.stop()
+        dialog.player.stop()
+    finally:
+        studio.TrimDialog._warn = original_warn
+        studio.extract_frame = original_frame
+        if dialog is not None:
+            dialog.close()
+            dialog.deleteLater()
+            app.processEvents()
+
+
 def test_trim_dialog_outlives_its_row(root):
     with sandboxed_studio(root, "trim-dialog-parent") as win:
         clip = studio.RECORD_DIR / "trim-dialog-parent.mp4"
@@ -5335,6 +5374,7 @@ def main():
              test_frame_size_caps, test_pillow_security_floor,
              test_cover_rect_wide_source,
              test_trim, test_trim_failure_cleans_part,
+             test_trim_space_uses_the_focused_button,
              test_trim_dialog_outlives_its_row,
              test_trim_rename_failure_keeps_output,
              test_trim_path_skips_part_files,
