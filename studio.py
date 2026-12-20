@@ -594,6 +594,12 @@ def _strip_cache_ok(dest):
     return False
 
 
+def _strip_cache_ready(dest):
+    """A cheap header check for the UI thread; the worker fully decodes."""
+    size = QImageReader(str(dest)).size()
+    return size.isValid() and size.width() >= STRIP_FRAMES
+
+
 def load_strip(path):
     """The cached filmstrip frames, or [] when it has not been built yet."""
     dest = strip_cache_path(path)
@@ -843,7 +849,7 @@ class StripCache:
 
     def request(self, path):
         dest = strip_cache_path(path)
-        if dest is None or _strip_cache_ok(dest):
+        if dest is None or _strip_cache_ready(dest):
             return
         key = str(path)
         with self._lock:
