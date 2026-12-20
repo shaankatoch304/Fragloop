@@ -1381,8 +1381,14 @@ def _buffer_start():
             t.join(12)  # let the old ffmpeg exit before reusing the folder
     if _buffer_thread and _buffer_thread.is_alive():
         return False
-    BUFFER_DIR.mkdir(parents=True, exist_ok=True)
-    for p in BUFFER_DIR.iterdir():
+    try:
+        BUFFER_DIR.mkdir(parents=True, exist_ok=True)
+        entries = list(BUFFER_DIR.iterdir())
+    except OSError as e:
+        _log(f"replay buffer did not start: {e!r}")
+        _notify("Replay buffer could not start - see recorder.log")
+        return False
+    for p in entries:
         try:
             p.unlink()
         except OSError:
@@ -1773,8 +1779,9 @@ def _toggle_buffer(icon=None, item=None):
         _notify("Replay save in progress - try again")
     elif _buffer_start():
         _notify("Replay buffer on")
-    else:
+    elif _buffer_thread and _buffer_thread.is_alive():
         _notify("Replay buffer is still stopping - try again")
+    # Otherwise _buffer_start already reported why it could not start.
 
 
 def _toggle_mic(icon=None, item=None):
