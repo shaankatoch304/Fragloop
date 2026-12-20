@@ -5069,6 +5069,28 @@ def test_timeline_zero_length_is_stable(root):
     check(timeline.pps() == 0.0, "a zero-length timeline got a scale")
     check(timeline.view_span() == 0.0, "a zero-length timeline spans time")
 
+
+def test_timeline_trim_keeps_minimum_range(root):
+    timeline = studio.TrimTimeline(10.0)
+    timeline.resize(1000, 220)
+    timeline._drag, timeline._grab = "start", 0.0
+    timeline._move_handle(1000.0)
+    check(timeline.end - timeline.start >= 0.05,
+          f"dragging the in point collapsed the range: {timeline.start}")
+    check(timeline.end == 10.0, "dragging the in point moved the out point")
+    check(timeline._edge_at(timeline.x_at(timeline.end),
+                            timeline.TRACK_TOP + 10) == "end",
+          "the out point became unreachable after dragging the in point")
+    timeline.set_range(0.0, 10.0)
+    timeline._drag, timeline._grab = "end", 0.0
+    timeline._move_handle(0.0)
+    check(timeline.end - timeline.start >= 0.05,
+          f"dragging the out point collapsed the range: {timeline.end}")
+    check(timeline.start == 0.0, "dragging the out point moved the in point")
+    timeline.close()
+    timeline.deleteLater()
+    app.processEvents()
+
 def test_timeline_keep_without_split(root):
     timeline = studio.TrimTimeline(10.0)
     seen = []
@@ -5335,6 +5357,7 @@ def main():
              test_seek_bar_value_clamps,
              test_seek_bar_leave_clears_hover,
              test_timeline_zero_length_is_stable,
+             test_timeline_trim_keeps_minimum_range,
              test_timeline_keep_without_split,
              test_timeline_commit_without_split,
              test_timeline_clear_without_split,
