@@ -1609,6 +1609,12 @@ def _save_replay():
             _log("replay save skipped: buffer off")
             _notify("Replay buffer is off - try Alt+P again")
             return
+        try:
+            REPLAY_DIR.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            _log(f"replay save failed: {e!r}")
+            _notify("Replay save failed - see recorder.log")
+            return
         segs = _closed_segments()
         # A segment pruned from under us must not fail the whole save; the
         # ones that are still on disk are enough for a replay. Capture each
