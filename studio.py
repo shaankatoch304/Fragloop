@@ -650,12 +650,18 @@ def build_strip(path, duration_fn=None, size_fn=None):
         return None
     part = dest.with_suffix(".part.png")
     if not sheet.save(str(part), "PNG"):
-        part.unlink(missing_ok=True)
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
         return None
     try:
         os.replace(part, dest)
     except OSError:
-        part.unlink(missing_ok=True)
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
         return None
     return dest
 
