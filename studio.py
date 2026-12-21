@@ -644,7 +644,10 @@ def build_strip(path, duration_fn=None, size_fn=None):
         p.drawImage(QRectF(i * STRIP_WIDTH, 0, STRIP_WIDTH, frame_h),
                     image, cover_rect(image.size(), STRIP_WIDTH, frame_h))
     p.end()
-    THUMB_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        THUMB_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
     part = dest.with_suffix(".part.png")
     if not sheet.save(str(part), "PNG"):
         part.unlink(missing_ok=True)
