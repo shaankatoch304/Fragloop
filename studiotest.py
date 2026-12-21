@@ -5883,6 +5883,51 @@ def test_stop_survives_temp_file_stat_race(root):
             recorder._audio_stop.clear()
 
 
+def test_replay_save_recreates_replay_folder(root):
+    import recorder
+    replay = root / "missing-replay-folder"
+    seg = root / "replay-missing-folder.mkv"
+    seg.write_bytes(b"segment")
+    old = time.time() - 5
+    os.utime(seg, (old, old))
+    notices = []
+
+    def mux(chosen, listfile, part):
+        if not part.parent.is_dir():
+            return 0
+        part.write_bytes(b"muxed")
+        return 10.0
+
+    original = (recorder._closed_segments, recorder._mux_buffer_segments,
+                recorder._log, recorder._notify, recorder.REPLAY_DIR,
+                recorder.BUFFER_DIR, recorder.OUT_DIR, recorder._buffer_on,
+                recorder._quitting, recorder._save_lock)
+    recorder._closed_segments = lambda: [seg]
+    recorder._mux_buffer_segments = mux
+    recorder._log = lambda text: None
+    recorder._notify = notices.append
+    recorder.REPLAY_DIR = replay
+    recorder.BUFFER_DIR = root
+    recorder.OUT_DIR = root
+    recorder._buffer_on = True
+    recorder._quitting = False
+    recorder._save_lock = threading.Lock()
+    try:
+        recorder._save_replay()
+    finally:
+        (recorder._closed_segments, recorder._mux_buffer_segments,
+         recorder._log, recorder._notify, recorder.REPLAY_DIR,
+         recorder.BUFFER_DIR, recorder.OUT_DIR, recorder._buffer_on,
+         recorder._quitting, recorder._save_lock) = original
+    saved = list(replay.glob("*_replay.mp4"))
+    check(replay.is_dir(),
+          "a missing Replay Buffer folder was not recreated")
+    check(len(saved) == 1 and saved[0].read_bytes() == b"muxed",
+          f"a replay was not saved into the recreated folder: {saved!r}")
+    check(any(text.startswith("Saved") for text in notices),
+          f"no replay saved notice: {notices!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6027,7 +6072,8 @@ def main():
              test_has_room,
              test_manual_end_time_without_start,
              test_manual_end_time_with_start,
-             test_bitrate_settled_respects_stop]
+             test_bitrate_settled_respects_stop,
+             test_replay_save_recreates_replay_folder]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
