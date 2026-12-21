@@ -3756,7 +3756,10 @@ class Studio(QMainWindow):
         outer.addLayout(foot)
 
         for folder in (SHOT_DIR, REPLAY_DIR, RECORD_DIR):
-            folder.mkdir(parents=True, exist_ok=True)
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass  # a blocked capture folder must not keep the window shut
         watch = [str(folder) for folder in CAPTURE_DIRS if folder.is_dir()]
         self.watcher = QFileSystemWatcher(watch, self)
         self.watcher.directoryChanged.connect(self.refresh)
