@@ -2909,6 +2909,41 @@ def test_trim_dialog_outlives_its_row(root):
               "the refreshed row was not replaced")
 
 
+def test_trim_dialog_is_released_after_closing(root):
+    with sandboxed_studio(root, "trim-dialog-release") as win:
+        clip = studio.RECORD_DIR / "trim-dialog-release.mp4"
+        studio.RECORD_DIR.mkdir(parents=True, exist_ok=True)
+        clip.write_bytes(b"clip")
+        win.refresh()
+        row = next((win.list.itemAt(i).widget()
+                    for i in range(win.list.count())
+                    if isinstance(win.list.itemAt(i).widget(), studio.ClipRow)
+                    and win.list.itemAt(i).widget().path == clip), None)
+        check(row is not None, "the trim release clip has no row")
+        made = []
+
+        class FakeTrimDialog(studio.QDialog):
+            def __init__(self, path, total, parent=None):
+                super().__init__(parent)
+                made.append(self)
+
+            def exec(self):
+                return 0
+
+        original = studio.TrimDialog
+        studio.TrimDialog = FakeTrimDialog
+        try:
+            row._trim()
+        finally:
+            studio.TrimDialog = original
+        check(len(made) == 1, f"trim dialog count {len(made)}")
+        app.processEvents()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        app.processEvents()
+        check(not win.findChildren(studio.QDialog),
+              "a closed trim dialog stayed parented to the window")
+
+
 def test_trim_path_skips_part_files(root):
     clip = root / "trim-part.mp4"
     clip.write_bytes(b"x")
@@ -5879,6 +5914,7 @@ def main():
              test_trim_space_uses_the_focused_button,
              test_trim_mark_at_boundary_keeps_split_undoable,
              test_trim_dialog_outlives_its_row,
+             test_trim_dialog_is_released_after_closing,
              test_trim_rename_failure_keeps_output,
              test_trim_path_skips_part_files,
              test_strip_cache, test_strip_frame_failures_keep_positions,
