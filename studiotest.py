@@ -5481,6 +5481,24 @@ def test_build_strip_zero_size(root):
                              size_fn=lambda path: (0, 0)) is None,
           "a clip without a picture got a filmstrip")
 
+def test_build_strip_survives_blocked_cache_dir(root):
+    clip = root / "blocked-strip-dir.mp4"
+    clip.write_bytes(b"x")
+    blocked = root / "not-a-strip-cache"
+    blocked.write_bytes(b"x")
+    frames = [QImage(studio.STRIP_WIDTH, 90, QImage.Format_RGB32)
+              for _ in range(studio.STRIP_FRAMES)]
+    original = (studio.THUMB_DIR, studio.extract_frames)
+    studio.THUMB_DIR = blocked / "cache"
+    studio.extract_frames = lambda path, times, width: frames
+    try:
+        got = studio.build_strip(clip, duration_fn=lambda path: 10.0,
+                                 size_fn=lambda path: (640, 360))
+    finally:
+        studio.THUMB_DIR, studio.extract_frames = original
+    check(got is None,
+          f"a blocked filmstrip cache directory returned {got!r}")
+
 def test_replay_seconds_override(root):
     import recorder
     original = recorder.REPLAY_SECONDS_OVERRIDE
@@ -5982,6 +6000,7 @@ def main():
              test_load_strip_too_narrow_sheet,
              test_build_strip_zero_duration,
              test_build_strip_zero_size,
+             test_build_strip_survives_blocked_cache_dir,
              test_replay_seconds_override,
              test_save_and_keep_segments,
              test_has_room,
