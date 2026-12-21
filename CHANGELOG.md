@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.13 - 2026-12-21
+
+- Fixed built-in Realtek speaker audio sync: buffer-backed replays and manual
+  clips use the recalibrated timing, and direct recordings trim the startup
+  audio offset plus Realtek's loopback lag before muxing. JBL settings stay
+  unchanged.
+- Capture and saves recover from blocked or missing folders and files: Studio
+  and the engine start when capture folders are blocked, blocked folders are
+  reported, replay and recording saves recreate their folders, and saves
+  survive locked temp files, vanished segments or part files, and parallel
+  replay starts. A stopped buffer no longer restarts during quit, and quitting
+  waits for an in-flight screenshot.
+- Studio keeps thumbnail and filmstrip cache problems from crashing lookups or
+  saves, skips decoding cached filmstrips on the UI thread, and drops a preview
+  frame replaced by a newer seek.
+- Trim editor fixes: closed dialogs are released, Space activates focused
+  buttons, handles no longer collapse at range edges, short clips can zoom
+  past 400 pps, marking a split boundary keeps undo, and a vanished part file
+  no longer breaks the save.
+
 ## 0.4.12 - 2026-12-19
 
 - Audio capture recovers from more failures: manual loopback follows an output
