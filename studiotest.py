@@ -2812,6 +2812,38 @@ def test_trim_space_uses_the_focused_button(root):
             app.processEvents()
 
 
+def test_trim_mark_at_boundary_keeps_split_undoable(root):
+    clip = root / "split-mark.mp4"
+    clip.write_bytes(b"x")
+    original_warn = studio.TrimDialog._warn
+    original_extract = studio.extract_frame
+    original_size = studio.video_size
+    studio.TrimDialog._warn = lambda self, message: None
+    studio.extract_frame = lambda path, seconds, width: None
+    studio.video_size = lambda path: (640, 360)
+    dialog = None
+    try:
+        dialog = studio.TrimDialog(clip, 10.0)
+        dialog.timeline.set_playhead(5.0)
+        dialog.split_here()
+        check(dialog.timeline.split_at == 5.0, "split did not start")
+        dialog.set_start_here()
+        check(dialog.timeline.split_at is None,
+              "marking the in point left a stale split active")
+        dialog.undo_edit()
+        check(dialog.timeline.split_at == 5.0
+              and dialog.timeline.keep_side == "right",
+              "undo after marking the in point at the split lost the split")
+    finally:
+        studio.TrimDialog._warn = original_warn
+        studio.extract_frame = original_extract
+        studio.video_size = original_size
+        if dialog is not None:
+            dialog.close()
+            dialog.deleteLater()
+            app.processEvents()
+
+
 def test_strip_request_avoids_decoding_cache(root):
     folder = root / "strip-request"
     folder.mkdir()
@@ -5845,6 +5877,7 @@ def main():
              test_trim, test_trim_failure_cleans_part,
              test_trim_survives_part_stat_race,
              test_trim_space_uses_the_focused_button,
+             test_trim_mark_at_boundary_keeps_split_undoable,
              test_trim_dialog_outlives_its_row,
              test_trim_rename_failure_keeps_output,
              test_trim_path_skips_part_files,
