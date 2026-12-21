@@ -5928,6 +5928,74 @@ def test_replay_save_recreates_replay_folder(root):
           f"no replay saved notice: {notices!r}")
 
 
+def test_stop_recreates_record_folder(root):
+    import recorder
+    video = root / "stop-missing-dir.mkv"
+    video.write_bytes(b"raw video")
+    records = root / "missing-recordings"
+    final = records / "clip.mp4"
+    notices = []
+
+    def fake_run(cmd, **kwargs):
+        dest = Path(cmd[-1])
+        if not dest.parent.is_dir():
+            return SimpleNamespace(returncode=1)
+        dest.write_bytes(b"muxed")
+        return SimpleNamespace(returncode=0)
+
+    original = (recorder._proc, recorder._recording, recorder._wav,
+                recorder._audio_ok, recorder._audio_thread,
+                recorder._mic_manual, recorder._manual_segments,
+                recorder._manual_first, recorder._manual_video_keep,
+                recorder._manual_audio_keep, recorder._video, recorder._final,
+                recorder._video_started, recorder._audio_from_buffer,
+                recorder._mic_from_buffer, recorder._icon, recorder._notify,
+                recorder._log, recorder.subprocess.run,
+                recorder._audio_stop.is_set(), recorder.RECORD_DIR)
+    recorder._proc = None
+    recorder._recording = True
+    recorder._wav = None
+    recorder._audio_ok = False
+    recorder._audio_thread = None
+    recorder._mic_manual = False
+    recorder._manual_segments = None
+    recorder._manual_first = None
+    recorder._manual_video_keep = False
+    recorder._manual_audio_keep = False
+    recorder._video = video
+    recorder._final = final
+    recorder._video_started = 0.0
+    recorder._audio_from_buffer = False
+    recorder._mic_from_buffer = False
+    recorder._icon = None
+    recorder._notify = notices.append
+    recorder._log = lambda text: None
+    recorder.subprocess.run = fake_run
+    recorder.RECORD_DIR = records
+    try:
+        recorder._stop_locked()
+    finally:
+        (recorder._proc, recorder._recording, recorder._wav,
+         recorder._audio_ok, recorder._audio_thread, recorder._mic_manual,
+         recorder._manual_segments, recorder._manual_first,
+         recorder._manual_video_keep, recorder._manual_audio_keep,
+         recorder._video, recorder._final, recorder._video_started,
+         recorder._audio_from_buffer, recorder._mic_from_buffer,
+         recorder._icon, recorder._notify, recorder._log,
+         recorder.subprocess.run) = original[:19]
+        if original[19]:
+            recorder._audio_stop.set()
+        else:
+            recorder._audio_stop.clear()
+        recorder.RECORD_DIR = original[20]
+    check(records.is_dir(),
+          "a missing Recordings folder was not recreated on stop")
+    check(final.exists() and final.read_bytes() == b"muxed",
+          f"the clip was not saved into the recreated folder: {final}")
+    check(any(text.startswith("Saved") for text in notices),
+          f"no saved notice: {notices!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6073,7 +6141,8 @@ def main():
              test_manual_end_time_without_start,
              test_manual_end_time_with_start,
              test_bitrate_settled_respects_stop,
-             test_replay_save_recreates_replay_folder]
+             test_replay_save_recreates_replay_folder,
+             test_stop_recreates_record_folder]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
