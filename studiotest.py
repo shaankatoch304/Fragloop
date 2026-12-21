@@ -4967,6 +4967,21 @@ def test_thumbnail_survives_a_blocked_cache_write(root):
           "the fallback thumbnail is unreadable")
 
 
+def test_thumbnail_survives_a_blocked_cache_dir(root):
+    shot = root / "blocked-cache-dir.png"
+    make_png(shot)
+    blocked = root / "not-a-thumb-cache"
+    blocked.write_bytes(b"x")
+    original = studio.THUMB_DIR
+    studio.THUMB_DIR = blocked / "cache"
+    try:
+        thumb = _real_thumbnail(shot)
+    finally:
+        studio.THUMB_DIR = original
+    check(thumb is None,
+          "a blocked thumbnail cache directory returned a thumbnail")
+
+
 def test_pcm_tail_zero_duration_is_empty(root):
     import recorder
     original = recorder.BUFFER_DIR
@@ -5942,6 +5957,7 @@ def main():
              test_zero_width_frame_is_empty,
              test_thumbnail_cache_tracks_subsecond_mtime,
              test_thumbnail_survives_a_blocked_cache_write,
+             test_thumbnail_survives_a_blocked_cache_dir,
              test_pcm_tail_zero_duration_is_empty,
              test_replay_save_avoids_existing_mkv,
              test_screenshot_rename_failure_keeps_capture,
