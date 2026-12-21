@@ -487,7 +487,11 @@ def trim_clip(src, start, end, out):
         except OSError:
             pass
         return None
-    if r.returncode == 0 and part.exists() and part.stat().st_size > 0:
+    try:
+        nonempty = r.returncode == 0 and part.stat().st_size > 0
+    except OSError:
+        nonempty = False
+    if nonempty:
         try:
             os.replace(part, out)
             return out
