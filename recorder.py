@@ -1693,7 +1693,10 @@ def _save_replay():
         try:
             for p in (listfile, part):
                 if p:
-                    p.unlink(missing_ok=True)
+                    try:
+                        p.unlink(missing_ok=True)
+                    except OSError:
+                        pass  # a scanner still holds it; fail the save, not the thread
         finally:
             _save_lock.release()
 
