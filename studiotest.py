@@ -3438,6 +3438,56 @@ def test_trim(root):
         studio.extract_frame = original_frame
 
 
+def test_trim_survives_part_stat_race(root):
+    src = root / "trim-stat-source.mp4"
+    src.write_bytes(b"x")
+    out = root / "trim-stat_trim.mp4"
+    real_part = out.with_name(out.stem + ".part.mp4")
+
+    class VanishedPart:
+        def __str__(self):
+            return str(real_part)
+
+        def with_name(self, name):
+            return real_part.with_name(name)
+
+        def exists(self):
+            return True
+
+        def stat(self):
+            raise OSError("part vanished")
+
+        def unlink(self, missing_ok=False):
+            pass
+
+    class FakeOut:
+        stem = out.stem
+
+        def with_name(self, name):
+            return VanishedPart()
+
+        def __str__(self):
+            return str(out)
+
+    def run(args, **kwargs):
+        if "-show_entries" in args:
+            return SimpleNamespace(returncode=0, stdout="")
+        return SimpleNamespace(returncode=0)
+
+    original = studio.subprocess.run
+    studio.subprocess.run = run
+    try:
+        try:
+            got = studio.trim_clip(src, 0.0, 1.0, FakeOut())
+        except OSError as e:
+            raise AssertionError(
+                f"a trim crashed when its part vanished: {e!r}")
+    finally:
+        studio.subprocess.run = original
+    check(got is None, f"a vanished trim part was reported as saved: {got!r}")
+    check(not real_part.exists(), "a vanished trim left a part file behind")
+
+
 def test_trim_failure_cleans_part(root):
     src = root / "trim-source.mp4"
     src.write_bytes(b"x")
@@ -5793,6 +5843,7 @@ def main():
              test_frame_size_caps, test_pillow_security_floor,
              test_cover_rect_wide_source,
              test_trim, test_trim_failure_cleans_part,
+             test_trim_survives_part_stat_race,
              test_trim_space_uses_the_focused_button,
              test_trim_dialog_outlives_its_row,
              test_trim_rename_failure_keeps_output,
