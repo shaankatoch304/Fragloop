@@ -2082,6 +2082,13 @@ def _stop_locked():
         _manual_audio_keep = False
         _notify("Nothing recorded - see recorder.log")
         return
+    try:
+        RECORD_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        _manual_audio_keep = False
+        _log(f"recording save failed: {e!r}")
+        _notify("Recording save failed - see recorder.log")
+        return
     mic = None
     if _audio_from_buffer or _mic_from_buffer or _mic_manual:
         vdur = _probe_duration(_video)
