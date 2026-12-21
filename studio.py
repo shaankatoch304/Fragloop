@@ -691,7 +691,10 @@ def thumbnail(path):
         prefix = _cache_prefix(path)
     except OSError:
         return None
-    THUMB_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        THUMB_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
     shot = path.suffix.lower() == ".png"
     dest = THUMB_DIR / f"{prefix}{'_shot.png' if shot else '_v2.png'}"
     if not _image_cache_ok(dest):
