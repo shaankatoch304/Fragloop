@@ -4,6 +4,7 @@ Run: python studiotest.py
 """
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -6089,6 +6090,28 @@ def test_replay_save_survives_unlinkable_listfile(root):
           "an unlinkable list file kept the save lock")
 
 
+def test_import_survives_blocked_capture_folder(root):
+    base = root / "import-blocked"
+    profile = base / "profile"
+    appdata = base / "appdata"
+    blocked = profile / "Videos" / "Fragloop" / "Recordings"
+    blocked.parent.mkdir(parents=True)
+    blocked.write_text("not a folder")
+    appdata.mkdir(parents=True)
+    env = os.environ.copy()
+    env["USERPROFILE"] = str(profile)
+    env["LOCALAPPDATA"] = str(appdata)
+    result = subprocess.run(
+        [sys.executable, "-c", "import recorder"],
+        cwd=str(Path(__file__).resolve().parent), env=env,
+        capture_output=True, text=True, timeout=60)
+    check(result.returncode == 0,
+          f"importing recorder crashed with a blocked folder: "
+          f"{result.stderr!r}")
+    check((profile / "Videos" / "Fragloop" / "Screenshots").is_dir(),
+          "the other capture folders were not created")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6237,7 +6260,8 @@ def main():
              test_replay_save_recreates_replay_folder,
              test_stop_recreates_record_folder,
              test_studio_starts_with_blocked_capture_folder,
-             test_replay_save_survives_unlinkable_listfile]
+             test_replay_save_survives_unlinkable_listfile,
+             test_import_survives_blocked_capture_folder]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
