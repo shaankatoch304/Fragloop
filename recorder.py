@@ -274,7 +274,7 @@ def _keep_segments():
 
 # Seconds of audio to trim from the end, measured with a white flash + 1 kHz
 # tone that was primed so PyAudio's cold start could not skew the timing.
-AUDIO_SYNC_BY_DEVICE = {"JBL": -0.084, "Realtek": -0.025}
+AUDIO_SYNC_BY_DEVICE = {"JBL": -0.084, "Realtek": 0.134}
 # Manual (Alt+G) files close differently; Bluetooth needed its own value.
 AUDIO_MANUAL_SYNC_BY_DEVICE = {"JBL": 0.088}
 AUDIO_SYNC_SECONDS = -0.025    # fallback when the endpoint is unknown
@@ -297,6 +297,8 @@ REPLAY_MTIME_LAG = 0.025
 # that launch time plus the clip duration, never to the file's close time:
 # closing a long file can take many seconds and would shift the track early.
 MANUAL_START_LAG = 0.20
+# Realtek's loopback pipeline delays captured sound beyond the startup anchor.
+MANUAL_LOOPBACK_LAG_BY_DEVICE = {"Realtek": 0.14}
 
 try:
     LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -317,6 +319,8 @@ _recording = False
 _final = None
 _video = None
 _video_started = 0.0
+_audio_started = 0.0
+_audio_device_name = ""
 _wav = None
 _audio_ok = False
 _audio_from_buffer = False
@@ -441,7 +445,7 @@ def _default_output_info():
 
 def _audio_loop():
     """Capture the default output device's loopback into _wav (no mic)."""
-    global _audio_ok
+    global _audio_ok, _audio_started, _audio_device_name
     pa = stream = wf = None
     lock = threading.Lock()
     stop = _audio_stop
@@ -485,6 +489,7 @@ def _audio_loop():
 
     def open_stream():
         nonlocal pa, stream, wf, rate, channels, frame_bytes, dev_name
+        global _audio_device_name
         with _pa_lock:
             close_stream()
             new_pa = pyaudio.PyAudio()
@@ -516,6 +521,7 @@ def _audio_loop():
                 raise
             pa, stream = new_pa, new_stream
             dev_name = dev["name"]
+            _audio_device_name = dev_name
             new_stream.start_stream()
         return dev
 
@@ -523,6 +529,7 @@ def _audio_loop():
         open_stream()
         _audio_ok = True
         t0 = time.monotonic()
+        _audio_started = time.time()
         _audio_ready.set()
 
         def padder():
@@ -1839,6 +1846,7 @@ def _start():
     global _audio_ok, _audio_from_buffer, _mic_from_buffer, _mic_manual
     global _mic_thread, _video_started, _manual_audio_keep
     global _manual_video_keep, _manual_segments, _manual_first
+    global _audio_started, _audio_device_name
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     try:
         BUFFER_DIR.mkdir(parents=True, exist_ok=True)
@@ -1899,6 +1907,8 @@ def _start():
     # Keep in-progress files out of the library folders: Studio would
     # otherwise show a growing clip and rebuild its thumbnail every 2 s.
     _video = BUFFER_DIR / f"{stamp}.video.mkv"
+    _audio_started = 0.0
+    _audio_device_name = ""
     _audio_ready.clear()
     _audio_stop.clear()
     if not _audio_from_buffer:
@@ -1973,6 +1983,15 @@ def _manual_end_time(video, dur, started):
     if started:
         return started + dur + MANUAL_START_LAG
     return video.stat().st_mtime + MANUAL_START_LAG
+
+
+def _manual_audio_skip(started, audio_started, device):
+    """Audio to drop so a direct clip's WAV starts with its first frame."""
+    if not started or not audio_started:
+        return 0.0
+    lag = next((v for k, v in MANUAL_LOOPBACK_LAG_BY_DEVICE.items()
+                if k in device), 0.0)
+    return max(0.0, started + MANUAL_START_LAG - audio_started + lag)
 
 
 def _save_buffer_recording():
@@ -2135,6 +2154,11 @@ def _stop_locked():
     except OSError:
         loop = None
     ain, amap = _audio_args(loop, mic)
+    skip = (_manual_audio_skip(_video_started, _audio_started,
+                               _audio_device_name)
+            if loop and not _audio_from_buffer else 0.0)
+    if skip and ain:
+        ain = ["-ss", f"{skip:.3f}"] + ain
     cmd += ain + amap
     if ain:
         cmd += ["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-shortest"]

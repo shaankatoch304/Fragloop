@@ -1404,6 +1404,121 @@ def test_manual_audio_anchor(root):
           "manual audio fallback lost the mtime anchor")
 
 
+def test_direct_mux_trims_startup_audio(root):
+    import recorder
+    realtek = "Speakers (Realtek(R) Audio) [Loopback]"
+    jbl = "Headphones (JBL Tune 720BT) [Loopback]"
+    skip = recorder._manual_audio_skip(1000.0, 999.0, realtek)
+    check(abs(skip - (1.0 + recorder.MANUAL_START_LAG
+                      + recorder.MANUAL_LOOPBACK_LAG_BY_DEVICE["Realtek"]))
+          < 0.001, f"Realtek direct skip was {skip}")
+    skip = recorder._manual_audio_skip(1000.0, 999.0, jbl)
+    check(abs(skip - (1.0 + recorder.MANUAL_START_LAG)) < 0.001,
+          f"JBL direct skip changed: {skip}")
+    check(recorder._manual_audio_skip(0.0, 999.0, realtek) == 0.0,
+          "a clip without a video start skipped audio")
+
+    video = root / "direct-audio.video.mkv"
+    video.write_bytes(b"raw")
+    final = root / "direct-audio.mp4"
+    wav = root / "direct-audio.wav"
+    wav.write_bytes(b"x" * 100)
+    seen = []
+
+    def fake_run(cmd, **kwargs):
+        seen.append(cmd)
+        Path(cmd[-1]).write_bytes(b"mp4")
+        return SimpleNamespace(returncode=0)
+
+    original = (recorder._proc, recorder._recording, recorder._wav,
+                recorder._audio_ok, recorder._audio_thread,
+                recorder._audio_stop.is_set(), recorder._mic_manual,
+                recorder._mic_thread, recorder._manual_segments,
+                recorder._manual_first, recorder._manual_video_keep,
+                recorder._manual_audio_keep, recorder._icon, recorder._notify,
+                recorder._log, recorder.subprocess.run, recorder._video,
+                recorder._final, recorder._video_started,
+                recorder._audio_from_buffer, recorder._mic_from_buffer,
+                recorder._audio_started, recorder._audio_device_name)
+    try:
+        recorder._proc = None
+        recorder._recording = True
+        recorder._wav = wav
+        recorder._audio_ok = True
+        recorder._audio_thread = None
+        recorder._mic_manual = False
+        recorder._mic_thread = None
+        recorder._manual_segments = None
+        recorder._manual_first = None
+        recorder._manual_video_keep = False
+        recorder._manual_audio_keep = False
+        recorder._icon = None
+        recorder._notify = lambda text: None
+        recorder._log = lambda text: None
+        recorder.subprocess.run = fake_run
+        recorder._video = video
+        recorder._final = final
+        recorder._video_started = 1000.0
+        recorder._audio_started = 999.0
+        recorder._audio_device_name = realtek
+        recorder._audio_from_buffer = False
+        recorder._mic_from_buffer = False
+        recorder._stop_locked()
+        check(len(seen) == 1, f"direct mux ran {len(seen)} times")
+        cmd = seen[0]
+        check("-ss" in cmd, f"direct mux did not trim audio: {cmd!r}")
+        i = cmd.index("-ss")
+        check(cmd[i + 1] == "1.340"
+              and cmd[i + 2:i + 4] == ["-i", str(wav)],
+              f"direct mux trimmed the wrong input: {cmd!r}")
+        check(final.read_bytes() == b"mp4", "direct mux did not save")
+    finally:
+        (recorder._proc, recorder._recording, recorder._wav,
+         recorder._audio_ok, recorder._audio_thread, was_stopped,
+         recorder._mic_manual, recorder._mic_thread,
+         recorder._manual_segments, recorder._manual_first,
+         recorder._manual_video_keep, recorder._manual_audio_keep,
+         recorder._icon, recorder._notify, recorder._log,
+         recorder.subprocess.run, recorder._video, recorder._final,
+         recorder._video_started, recorder._audio_from_buffer,
+         recorder._mic_from_buffer, recorder._audio_started,
+         recorder._audio_device_name) = original[:23]
+        if original[5]:
+            recorder._audio_stop.set()
+        else:
+            recorder._audio_stop.clear()
+
+
+def test_buffer_audio_tail_uses_device_sync(root):
+    import recorder
+    dev = recorder._audio_state.get("dev")
+    original = (recorder._pcm_tail, recorder._buf_rate,
+                recorder._buf_channels, recorder._buf_audio_fh)
+    seen = []
+    recorder._pcm_tail = (
+        lambda pattern, rate, channels, dur, end, sync, cuts=(), files=None:
+        seen.append(sync) or root / "tail.wav")
+    recorder._buf_rate, recorder._buf_channels = 48000, 2
+    recorder._buf_audio_fh = None
+    try:
+        recorder._audio_state["dev"] = {
+            "name": "Speakers (Realtek(R) Audio) [Loopback]"}
+        recorder._buffer_audio_tail(5.0, 1000.0)
+        recorder._audio_state["dev"] = {
+            "name": "Headphones (JBL Tune 720BT) [Loopback]"}
+        recorder._buffer_audio_tail(5.0, 1000.0)
+    finally:
+        recorder._pcm_tail, recorder._buf_rate, \
+            recorder._buf_channels, recorder._buf_audio_fh = original
+        recorder._audio_state["dev"] = dev
+    check(len(seen) == 2, f"buffer tails built {len(seen)} times")
+    check(seen[0] == recorder.AUDIO_SYNC_BY_DEVICE["Realtek"]
+          and seen[0] > 0.1,
+          f"Realtek buffer sync was not the recalibrated value: {seen[0]}")
+    check(seen[1] == recorder.AUDIO_SYNC_BY_DEVICE["JBL"],
+          f"JBL buffer sync changed: {seen[1]}")
+
+
 def test_manual_audio_keep(root):
     import recorder
     original_dir = recorder.BUFFER_DIR
@@ -6151,7 +6266,9 @@ def main():
              test_quit_keeps_active_trim,
              test_open_log, test_folder_menu_action,
              test_prune_cleans_stale_temp_files,
-             test_manual_audio_anchor, test_manual_audio_keep,
+             test_manual_audio_anchor, test_direct_mux_trims_startup_audio,
+             test_buffer_audio_tail_uses_device_sync,
+             test_manual_audio_keep,
              test_manual_clip_uses_buffer, test_clip_segments_edges,
              test_manual_save_holds_the_save_lock,
              test_stop_keeps_video_when_rename_fails,
