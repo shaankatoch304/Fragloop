@@ -5996,6 +5996,49 @@ def test_stop_recreates_record_folder(root):
           f"no saved notice: {notices!r}")
 
 
+def test_studio_starts_with_blocked_capture_folder(root):
+    base = root / "studio-blocked-folder"
+    base.mkdir()
+    saved = {key: getattr(studio, key) for key in (
+        "OUT_DIR", "SHOT_DIR", "REPLAY_DIR", "RECORD_DIR", "LEGACY_DIR",
+        "CAPTURE_DIRS", "THUMB_DIR", "BUFFER_DIR", "QSettings")}
+    out = base / "out"
+    shot, replay, record = (out / "Screenshots", out / "Replay Buffer",
+                            out / "Recordings")
+    legacy = base / "legacy"
+    record.parent.mkdir(parents=True)
+    record.write_text("not a folder")
+    ini = base / "prefs.ini"
+    real_settings = saved["QSettings"]
+    studio.OUT_DIR = out
+    studio.SHOT_DIR, studio.REPLAY_DIR, studio.RECORD_DIR = shot, replay, record
+    studio.LEGACY_DIR = legacy
+    studio.CAPTURE_DIRS = (shot, replay, record, legacy)
+    studio.THUMB_DIR = base / "thumbs"
+    studio.BUFFER_DIR = base / "buffer"
+    studio.QSettings = lambda *args: real_settings(str(ini),
+                                                    real_settings.IniFormat)
+    win = None
+    try:
+        try:
+            win = studio.Studio()
+        except OSError as e:
+            raise AssertionError(
+                f"Studio crashed with a blocked capture folder: {e!r}")
+        check(shot.is_dir() and replay.is_dir(),
+              "Studio did not create the other capture folders")
+        check(win.clips() == [],
+              f"blocked folder produced unexpected clips: {win.clips()!r}")
+    finally:
+        if win is not None:
+            win.timer.stop()
+            win.close()
+            win.deleteLater()
+            app.processEvents()
+        for key, value in saved.items():
+            setattr(studio, key, value)
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6142,7 +6185,8 @@ def main():
              test_manual_end_time_with_start,
              test_bitrate_settled_respects_stop,
              test_replay_save_recreates_replay_folder,
-             test_stop_recreates_record_folder]
+             test_stop_recreates_record_folder,
+             test_studio_starts_with_blocked_capture_folder]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
