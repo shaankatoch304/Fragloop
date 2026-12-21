@@ -5499,6 +5499,26 @@ def test_build_strip_survives_blocked_cache_dir(root):
     check(got is None,
           f"a blocked filmstrip cache directory returned {got!r}")
 
+
+def test_build_strip_survives_unlinkable_part(root):
+    clip = root / "blocked-strip-part.mp4"
+    clip.write_bytes(b"x")
+    frames = [QImage(studio.STRIP_WIDTH, 90, QImage.Format_RGB32)
+              for _ in range(studio.STRIP_FRAMES)]
+    original = (studio.THUMB_DIR, studio.extract_frames)
+    studio.THUMB_DIR = root / "strip-part-cache"
+    studio.extract_frames = lambda path, times, width: frames
+    part = studio.strip_cache_path(clip).with_suffix(".part.png")
+    part.mkdir(parents=True)
+    try:
+        got = studio.build_strip(clip, duration_fn=lambda path: 10.0,
+                                 size_fn=lambda path: (640, 360))
+    finally:
+        studio.THUMB_DIR, studio.extract_frames = original
+        part.rmdir()
+    check(got is None,
+          f"an unlinkable filmstrip part returned {got!r}")
+
 def test_replay_seconds_override(root):
     import recorder
     original = recorder.REPLAY_SECONDS_OVERRIDE
@@ -6001,6 +6021,7 @@ def main():
              test_build_strip_zero_duration,
              test_build_strip_zero_size,
              test_build_strip_survives_blocked_cache_dir,
+             test_build_strip_survives_unlinkable_part,
              test_replay_seconds_override,
              test_save_and_keep_segments,
              test_has_room,
