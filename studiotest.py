@@ -6039,6 +6039,56 @@ def test_studio_starts_with_blocked_capture_folder(root):
             setattr(studio, key, value)
 
 
+def test_replay_save_survives_unlinkable_listfile(root):
+    import recorder
+    replay = root / "replay-cleanup"
+    replay.mkdir()
+    seg = root / "replay-cleanup.mkv"
+    seg.write_bytes(b"segment")
+    old = time.time() - 5
+    os.utime(seg, (old, old))
+    notices, parts = [], []
+
+    def mux(chosen, listfile, part):
+        parts.append(part)
+        part.write_bytes(b"partial")
+        listfile.mkdir()
+        (listfile / "locked.txt").write_text("held")
+        return 0
+
+    original = (recorder._closed_segments, recorder._mux_buffer_segments,
+                recorder._log, recorder._notify, recorder.REPLAY_DIR,
+                recorder.BUFFER_DIR, recorder.OUT_DIR, recorder._buffer_on,
+                recorder._quitting, recorder._save_lock)
+    recorder._closed_segments = lambda: [seg]
+    recorder._mux_buffer_segments = mux
+    recorder._log = lambda text: None
+    recorder._notify = notices.append
+    recorder.REPLAY_DIR = replay
+    recorder.BUFFER_DIR = root
+    recorder.OUT_DIR = root
+    recorder._buffer_on = True
+    recorder._quitting = False
+    recorder._save_lock = threading.Lock()
+    try:
+        try:
+            recorder._save_replay()
+        except OSError as e:
+            raise AssertionError(
+                f"an unlinkable list file escaped the replay save: {e!r}")
+    finally:
+        (recorder._closed_segments, recorder._mux_buffer_segments,
+         recorder._log, recorder._notify, recorder.REPLAY_DIR,
+         recorder.BUFFER_DIR, recorder.OUT_DIR, recorder._buffer_on,
+         recorder._quitting, recorder._save_lock) = original
+    check(parts and not parts[0].exists(),
+          "a failed replay left its .part.mp4 behind")
+    check(any("Replay save failed" in n for n in notices),
+          f"no failed replay notice: {notices!r}")
+    check(not recorder._save_lock.locked(),
+          "an unlinkable list file kept the save lock")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6186,7 +6236,8 @@ def main():
              test_bitrate_settled_respects_stop,
              test_replay_save_recreates_replay_folder,
              test_stop_recreates_record_folder,
-             test_studio_starts_with_blocked_capture_folder]
+             test_studio_starts_with_blocked_capture_folder,
+             test_replay_save_survives_unlinkable_listfile]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
