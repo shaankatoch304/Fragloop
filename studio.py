@@ -3065,7 +3065,7 @@ class TrimDialog(QDialog):
         if self.timeline.end - seconds < 0.05:
             self._warn("Move the playhead before the out point first.")
             return
-        if seconds != self.timeline.start:
+        if seconds != self.timeline.start or self.timeline.split_at is not None:
             self._push_history()
         self.timeline.set_range(seconds, self.timeline.end)
         self._range_changed(self.timeline.start, self.timeline.end)
@@ -3076,7 +3076,7 @@ class TrimDialog(QDialog):
         if seconds - self.timeline.start < 0.05:
             self._warn("Move the playhead after the in point first.")
             return
-        if seconds != self.timeline.end:
+        if seconds != self.timeline.end or self.timeline.split_at is not None:
             self._push_history()
         self.timeline.set_range(self.timeline.start, seconds)
         self._range_changed(self.timeline.start, self.timeline.end)
