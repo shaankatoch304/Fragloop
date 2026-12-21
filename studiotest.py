@@ -2939,7 +2939,7 @@ def test_trim_dialog_is_released_after_closing(root):
             studio.TrimDialog = original
         check(len(made) == 1, f"trim dialog count {len(made)}")
         app.processEvents()
-        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        app.sendPostedEvents(made[0], QEvent.DeferredDelete)
         app.processEvents()
         check(not win.findChildren(studio.QDialog),
               "a closed trim dialog stayed parented to the window")
