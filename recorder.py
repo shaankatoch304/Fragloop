@@ -298,9 +298,15 @@ REPLAY_MTIME_LAG = 0.025
 # closing a long file can take many seconds and would shift the track early.
 MANUAL_START_LAG = 0.20
 
-LOG.parent.mkdir(parents=True, exist_ok=True)
+try:
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+except OSError:
+    pass  # logging is best-effort; _log() already tolerates a blocked folder
 for _capture_dir in (SHOT_DIR, REPLAY_DIR, RECORD_DIR):
-    _capture_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        _capture_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass  # blocked folders must not stop the engine from starting
 
 _lock = threading.Lock()
 _log_lock = threading.Lock()
