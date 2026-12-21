@@ -3462,7 +3462,11 @@ class ClipRow(QWidget):
             return
         # A refresh replaces rows; the modal trim dialog must outlive its row.
         dialog = TrimDialog(self.path, duration(self.path), self.window())
-        if dialog.exec() != QDialog.Accepted:
+        try:
+            accepted = dialog.exec() == QDialog.Accepted
+        finally:
+            dialog.deleteLater()
+        if not accepted:
             return
         ranges = dialog.ranges or [(dialog.start_seconds,
                                     dialog.end_seconds)]
