@@ -6683,6 +6683,38 @@ def test_failed_open_after_row_deleted_is_silent(root):
         studio.os.startfile = original
 
 
+def test_player_stop_reaps_process_and_closes_pipe(root):
+    player = studio._Player(root / "preview-stop.mp4", (640, 360))
+    events = []
+
+    class FakePipe:
+        def close(self):
+            events.append("close")
+
+    class FakeProc:
+        def __init__(self):
+            self.stdout = FakePipe()
+
+        def kill(self):
+            events.append("kill")
+
+        def wait(self, timeout=None):
+            events.append(("wait", timeout))
+            return 0
+
+    player._proc = FakeProc()
+    player.stop()
+    check(player._proc is None, "stopped player kept its process reference")
+    check("kill" in events, f"stopped player did not kill ffmpeg: {events!r}")
+    kill_at = events.index("kill")
+    wait_at = next((i for i, event in enumerate(events)
+                    if isinstance(event, tuple) and event[0] == "wait"), None)
+    check(wait_at is not None and kill_at < wait_at,
+          f"stopped player did not wait for the killed process: {events!r}")
+    check("close" in events,
+          f"stopped player left its stdout pipe open: {events!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6842,7 +6874,8 @@ def main():
              test_buffer_recording_mux_error_reports_failure,
              test_screenshot_survives_stat_race,
              test_trim_error_is_reported,
-             test_failed_open_after_row_deleted_is_silent]
+             test_failed_open_after_row_deleted_is_silent,
+             test_player_stop_reaps_process_and_closes_pipe]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
