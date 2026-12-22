@@ -3486,7 +3486,10 @@ class ClipRow(QWidget):
                          daemon=True).start()
 
     def _run_trim(self, ranges):
-        saved = trim_clip_ranges(self.path, ranges)
+        try:
+            saved = trim_clip_ranges(self.path, ranges)
+        except Exception:
+            saved = []
         try:
             # Studio owns this signal, so a refresh that replaces this row
             # cannot drop the result.
