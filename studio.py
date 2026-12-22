@@ -3568,7 +3568,10 @@ class ClipRow(QWidget):
         try:
             os.startfile(self.path)
         except Exception as e:
-            self.open_failed.emit(str(e))
+            try:
+                self.open_failed.emit(str(e))
+            except RuntimeError:
+                pass  # the row was replaced while the shell call ran
 
     def _open_failed(self, message):
         box = QMessageBox(QMessageBox.Warning, "Could not open",
