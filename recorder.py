@@ -1401,7 +1401,8 @@ def _buffer_start_locked():
     for t in (_buffer_thread, _buf_audio_thread, _mic_thread):
         if t and t.is_alive():
             t.join(12)  # let the old ffmpeg exit before reusing the folder
-    if _buffer_thread and _buffer_thread.is_alive():
+    if any(t and t.is_alive()
+           for t in (_buffer_thread, _buf_audio_thread, _mic_thread)):
         return False
     try:
         BUFFER_DIR.mkdir(parents=True, exist_ok=True)
@@ -1815,7 +1816,8 @@ def _toggle_buffer(icon=None, item=None):
         _notify("Replay buffer on")
     elif _buffer_on:
         _notify("Replay buffer on")
-    elif _buffer_thread and _buffer_thread.is_alive():
+    elif any(t and t.is_alive()
+             for t in (_buffer_thread, _buf_audio_thread, _mic_thread)):
         _notify("Replay buffer is still stopping - try again")
     # Otherwise _buffer_start already reported why it could not start.
 
