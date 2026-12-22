@@ -2052,6 +2052,9 @@ def _save_buffer_recording():
         else:
             _log("recording save failed: concat failed")
             _notify("Recording save failed - see recorder.log")
+    except Exception as e:
+        _log(f"recording save failed: {e!r}")
+        _notify("Recording save failed - see recorder.log")
     finally:
         for p in (listfile, part):
             try:
