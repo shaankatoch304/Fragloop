@@ -1988,7 +1988,10 @@ def _manual_end_time(video, dur, started):
     """Wall time of the clip's last frame, not the file's close time."""
     if started:
         return started + dur + MANUAL_START_LAG
-    return video.stat().st_mtime + MANUAL_START_LAG
+    try:
+        return video.stat().st_mtime + MANUAL_START_LAG
+    except OSError:
+        return time.time() + MANUAL_START_LAG
 
 
 def _manual_audio_skip(started, audio_started, device):
