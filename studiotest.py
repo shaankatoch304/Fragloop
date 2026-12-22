@@ -6630,6 +6630,39 @@ def test_screenshot_survives_stat_race(root):
           f"no saved notice after the stat race: {notices!r}")
 
 
+def test_trim_error_is_reported(root):
+    clip = root / "trim-error.mp4"
+    clip.write_bytes(b"x")
+
+    class Sink:
+        def __init__(self):
+            self.calls = []
+
+        def emit(self, *args):
+            self.calls.append(args)
+
+    sink = Sink()
+    row = studio.ClipRow(clip, lambda: None, trim_done=sink)
+    original = studio.trim_clip_ranges
+    studio.trim_clip_ranges = lambda path, ranges: (
+        _ for _ in ()).throw(OSError("disk full"))
+    try:
+        try:
+            row._run_trim([(0.0, 1.0)])
+        except OSError as e:
+            raise AssertionError(f"a trim failure escaped the worker: {e!r}")
+    finally:
+        studio.trim_clip_ranges = original
+        row.close()
+        row.deleteLater()
+        app.processEvents()
+    check(len(sink.calls) == 1,
+          f"a failed trim emitted {len(sink.calls)} result(s)")
+    source, saved, attempted = sink.calls[0]
+    check(source == str(clip) and saved == [] and attempted == 1,
+          f"a failed trim reported {sink.calls[0]!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6787,7 +6820,8 @@ def main():
              test_stop_survives_video_stat_loss_after_has_video,
              test_stop_saves_video_when_audio_tail_fails,
              test_buffer_recording_mux_error_reports_failure,
-             test_screenshot_survives_stat_race]
+             test_screenshot_survives_stat_race,
+             test_trim_error_is_reported]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
