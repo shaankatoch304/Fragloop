@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Engine reliability: restarting the replay buffer waits for a killed encoder
+  and refuses to start duplicate capture threads while an old one is still
+  alive. Stopping a recording survives a vanished video timestamp or a failed
+  audio tail by saving the video, and buffer-backed saves report unexpected mux
+  errors cleanly. A locked screenshot temp file no longer discards the capture.
+- Studio reliability: trim errors are reported instead of silently ending the
+  worker, open failures from replaced rows are ignored, preview players reap
+  their ffmpeg child and close its pipe, and corrupt thumbnail frames from a
+  zero-exit extraction are discarded instead of cached.
+
 ## 0.4.13 - 2026-12-21
 
 - Fixed built-in Realtek speaker audio sync: buffer-backed replays and manual
