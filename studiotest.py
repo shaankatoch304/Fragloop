@@ -6715,6 +6715,37 @@ def test_player_stop_reaps_process_and_closes_pipe(root):
           f"stopped player left its stdout pipe open: {events!r}")
 
 
+def test_corrupt_thumbnail_output_not_cached(root):
+    media = root / "corrupt-thumb-out"
+    thumbs = root / "corrupt-thumb-out-cache"
+    media.mkdir()
+    clip = media / "silent.mp4"
+    clip.write_bytes(b"x")
+    calls = []
+
+    def corrupt_run(args):
+        calls.append(args)
+        Path(args[-1]).write_bytes(b"not an image")
+        return SimpleNamespace(returncode=0)
+
+    original = (studio.THUMB_DIR, studio.duration, studio._run)
+    studio.THUMB_DIR = thumbs
+    studio.duration = lambda path: 10.0
+    studio._run = corrupt_run
+    try:
+        check(_real_thumbnail(clip) is None,
+              "a corrupt frame output was reported as a thumbnail")
+        check(_real_thumbnail(clip) is None,
+              "a corrupt frame output was reused from the cache")
+        ours = [a for a in calls if str(clip) in a]
+        check(len(ours) == 2,
+              f"a corrupt thumbnail was cached after {len(ours)} run(s)")
+        check(not list(thumbs.glob("*.png")),
+              "a corrupt frame left files in the thumbnail cache")
+    finally:
+        studio.THUMB_DIR, studio.duration, studio._run = original
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6875,7 +6906,8 @@ def main():
              test_screenshot_survives_stat_race,
              test_trim_error_is_reported,
              test_failed_open_after_row_deleted_is_silent,
-             test_player_stop_reaps_process_and_closes_pipe]
+             test_player_stop_reaps_process_and_closes_pipe,
+             test_corrupt_thumbnail_output_not_cached]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
