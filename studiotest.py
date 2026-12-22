@@ -6663,6 +6663,26 @@ def test_trim_error_is_reported(root):
           f"a failed trim reported {sink.calls[0]!r}")
 
 
+def test_failed_open_after_row_deleted_is_silent(root):
+    shot = root / "deleted-open.png"
+    make_png(shot)
+    row = row_for(shot)
+    row.deleteLater()
+    app.sendPostedEvents(row, QEvent.DeferredDelete)
+    app.processEvents()
+    original = studio.os.startfile
+    studio.os.startfile = lambda path: (_ for _ in ()).throw(
+        OSError("no player"))
+    try:
+        try:
+            row._launch()
+        except RuntimeError as e:
+            raise AssertionError(
+                f"a deleted row crashed on open failure: {e!r}")
+    finally:
+        studio.os.startfile = original
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6821,7 +6841,8 @@ def main():
              test_stop_saves_video_when_audio_tail_fails,
              test_buffer_recording_mux_error_reports_failure,
              test_screenshot_survives_stat_race,
-             test_trim_error_is_reported]
+             test_trim_error_is_reported,
+             test_failed_open_after_row_deleted_is_silent]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
