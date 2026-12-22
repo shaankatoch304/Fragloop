@@ -2146,6 +2146,12 @@ def _stop_locked():
                         pcm.unlink(missing_ok=True)
                     except OSError:
                         pass
+        except Exception as e:
+            _log(f"recording audio tail failed: {e!r}")
+            _notify("Recording audio failed - saving video only")
+            _wav = None
+            _audio_ok = False
+            mic = None
         finally:
             _manual_audio_keep = False
     # Mux beside the final name, then rename, so the clip appears the moment
