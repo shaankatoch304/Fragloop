@@ -6358,6 +6358,103 @@ def test_buffer_start_bails_when_audio_thread_lingers(root):
         recorder._buffer_cuts[:] = original[16]
 
 
+def test_stop_survives_video_stat_loss_after_has_video(root):
+    import recorder
+    final = root / "stat-loss.mp4"
+    notices, logs = [], []
+
+    class VanishingVideo:
+        def __init__(self):
+            self.calls = 0
+            self.unlinked = False
+
+        def exists(self):
+            return True
+
+        def stat(self):
+            self.calls += 1
+            if self.calls == 1:
+                return SimpleNamespace(st_size=10, st_mtime=123.0)
+            raise OSError("video vanished between checks")
+
+        def unlink(self, missing_ok=False):
+            self.unlinked = True
+
+        def __str__(self):
+            return str(root / "stat-loss.video.mkv")
+
+    video = VanishingVideo()
+
+    def fake_run(cmd, **kwargs):
+        Path(cmd[-1]).write_bytes(b"muxed")
+        return SimpleNamespace(returncode=0)
+
+    original = (recorder._proc, recorder._recording, recorder._wav,
+                recorder._audio_ok, recorder._audio_thread,
+                recorder._mic_manual, recorder._mic_thread,
+                recorder._manual_segments, recorder._manual_first,
+                recorder._manual_video_keep, recorder._manual_audio_keep,
+                recorder._video, recorder._final, recorder._video_started,
+                recorder._audio_from_buffer, recorder._mic_from_buffer,
+                recorder._icon, recorder._notify, recorder._log,
+                recorder.subprocess.run, recorder._probe_duration,
+                recorder._buffer_audio_tail, recorder.RECORD_DIR,
+                recorder.BUFFER_DIR, recorder._audio_stop.is_set())
+    recorder._proc = None
+    recorder._recording = True
+    recorder._wav = None
+    recorder._audio_ok = False
+    recorder._audio_thread = None
+    recorder._mic_manual = False
+    recorder._mic_thread = None
+    recorder._manual_segments = None
+    recorder._manual_first = None
+    recorder._manual_video_keep = False
+    recorder._manual_audio_keep = True
+    recorder._video = video
+    recorder._final = final
+    recorder._video_started = 0.0
+    recorder._audio_from_buffer = True
+    recorder._mic_from_buffer = False
+    recorder._icon = None
+    recorder._notify = notices.append
+    recorder._log = logs.append
+    recorder.subprocess.run = fake_run
+    recorder._probe_duration = lambda path: 10.0
+    recorder._buffer_audio_tail = (
+        lambda dur, end, manual=False, cuts=(): None)
+    recorder.RECORD_DIR = root
+    recorder.BUFFER_DIR = root
+    try:
+        try:
+            recorder._stop_locked()
+        except OSError as e:
+            raise AssertionError(
+                f"a vanished video stat aborted the stop: {e!r}")
+    finally:
+        (recorder._proc, recorder._recording, recorder._wav,
+         recorder._audio_ok, recorder._audio_thread, recorder._mic_manual,
+         recorder._mic_thread, recorder._manual_segments,
+         recorder._manual_first, recorder._manual_video_keep,
+         recorder._manual_audio_keep, recorder._video, recorder._final,
+         recorder._video_started, recorder._audio_from_buffer,
+         recorder._mic_from_buffer, recorder._icon, recorder._notify,
+         recorder._log, recorder.subprocess.run, recorder._probe_duration,
+         recorder._buffer_audio_tail, recorder.RECORD_DIR,
+         recorder.BUFFER_DIR) = original[:24]
+        if original[24]:
+            recorder._audio_stop.set()
+        else:
+            recorder._audio_stop.clear()
+    check(final.read_bytes() == b"muxed",
+          "a vanished video stat lost the recording")
+    check(video.unlinked, "the raw video was not cleaned up after saving")
+    check(not recorder._manual_audio_keep,
+          "a vanished video stat left buffer audio pruning disabled")
+    check(any("Saved" in text for text in notices),
+          f"the saved recording was not reported: {notices!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6511,7 +6608,8 @@ def main():
              test_replay_save_survives_unlinkable_listfile,
              test_import_survives_blocked_capture_folder,
              test_buffer_supervisor_waits_after_kill,
-             test_buffer_start_bails_when_audio_thread_lingers]
+             test_buffer_start_bails_when_audio_thread_lingers,
+             test_stop_survives_video_stat_loss_after_has_video]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
