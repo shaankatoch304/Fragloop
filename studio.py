@@ -1939,15 +1939,28 @@ class _Player(QObject):
         threading.Thread(target=self._run, args=(seconds, gen),
                          daemon=True).start()
 
+    @staticmethod
+    def _reap(proc):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        try:
+            if proc.stdout is not None:
+                proc.stdout.close()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=2)
+        except Exception:
+            pass
+
     def stop(self):
         with self._lock:
             self._gen += 1
             proc, self._proc = self._proc, None
         if proc is not None:
-            try:
-                proc.kill()
-            except OSError:
-                pass
+            self._reap(proc)
 
     def _run(self, seconds, gen):
         width, height = self._out_size
@@ -1967,7 +1980,7 @@ class _Player(QObject):
             return
         with self._lock:
             if gen != self._gen:
-                proc.kill()
+                self._reap(proc)
                 return
             self._proc = proc
         index = 0
@@ -1993,10 +2006,7 @@ class _Player(QObject):
                 if delay > 0:
                     time.sleep(delay)
         finally:
-            try:
-                proc.kill()
-            except OSError:
-                pass
+            self._reap(proc)
             self._finished(gen)
 
     def _finished(self, gen):
