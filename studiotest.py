@@ -6227,6 +6227,78 @@ def test_import_survives_blocked_capture_folder(root):
           "the other capture folders were not created")
 
 
+def test_buffer_supervisor_waits_after_kill(root):
+    import recorder
+    events = []
+
+    class FakeProc:
+        def __init__(self):
+            self.terminated = False
+            self.killed = False
+            self.returncode = None
+
+        def poll(self):
+            if not self.terminated:
+                recorder._buffer_stop.set()
+            return None
+
+        def terminate(self):
+            self.terminated = True
+            events.append("terminate")
+
+        def kill(self):
+            self.killed = True
+            events.append("kill")
+
+        def wait(self, timeout=None):
+            events.append(("wait", timeout))
+            if not self.killed:
+                raise subprocess.TimeoutExpired("ffmpeg", timeout)
+            return -9
+
+    folder = root / "supervisor-kill"
+    folder.mkdir()
+    fake = FakeProc()
+    original = (recorder.BUFFER_DIR, recorder.subprocess.Popen,
+                recorder._buffer_stop.is_set(), recorder._buffer_proc,
+                recorder._encoder, recorder._capture_fps,
+                recorder._video_bitrate, recorder._capture_filter,
+                recorder._video_args, recorder._keyframe_args,
+                recorder._log)
+    recorder.BUFFER_DIR = folder
+    recorder.subprocess.Popen = lambda *args, **kwargs: fake
+    recorder._buffer_stop.clear()
+    recorder._buffer_proc = None
+    recorder._encoder = lambda: "libx265"
+    recorder._capture_fps = lambda encoder: 60
+    recorder._video_bitrate = lambda: 80
+    recorder._capture_filter = lambda encoder: []
+    recorder._video_args = lambda mbps, encoder: []
+    recorder._keyframe_args = lambda fps, seg, encoder: []
+    recorder._log = lambda text: None
+    try:
+        try:
+            recorder._buffer_supervisor()
+        except Exception as e:
+            raise AssertionError(f"supervisor failed on kill timeout: {e!r}")
+    finally:
+        (recorder.BUFFER_DIR, recorder.subprocess.Popen,
+         recorder._buffer_proc, recorder._encoder, recorder._capture_fps,
+         recorder._video_bitrate, recorder._capture_filter,
+         recorder._video_args, recorder._keyframe_args, recorder._log) = (
+            original[0], original[1], original[3], original[4], original[5],
+            original[6], original[7], original[8], original[9], original[10])
+        if original[2]:
+            recorder._buffer_stop.set()
+        else:
+            recorder._buffer_stop.clear()
+    check(events.count("kill") == 1, f"expected one kill: {events!r}")
+    kill_at = events.index("kill")
+    waited = any(isinstance(e, tuple) and e[0] == "wait"
+                 for e in events[kill_at + 1:])
+    check(waited, f"the killed ffmpeg was not waited for: {events!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6378,7 +6450,8 @@ def main():
              test_stop_recreates_record_folder,
              test_studio_starts_with_blocked_capture_folder,
              test_replay_save_survives_unlinkable_listfile,
-             test_import_survives_blocked_capture_folder]
+             test_import_survives_blocked_capture_folder,
+             test_buffer_supervisor_waits_after_kill]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
