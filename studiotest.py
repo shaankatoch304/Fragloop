@@ -6536,6 +6536,57 @@ def test_stop_saves_video_when_audio_tail_fails(root):
           f"the audio tail failure was not logged: {logs!r}")
 
 
+def test_buffer_recording_mux_error_reports_failure(root):
+    import recorder
+    seg = root / "buf-mux-error.mkv"
+    seg.write_bytes(b"segment")
+    extra = root / "buf-mux-error2.mkv"
+    extra.write_bytes(b"segment")
+    final = root / "mux-error-clip.mp4"
+    part = final.with_name(final.stem + ".part.mp4")
+    listfile = root / f"list_{final.stem}.txt"
+    calls = {"closed": 0}
+
+    def closed():
+        calls["closed"] += 1
+        return [seg] if calls["closed"] == 1 else [seg, extra]
+
+    def boom(chosen, list_name, part_name):
+        raise OSError("mux exploded")
+
+    original = (recorder._closed_segments, recorder._mux_buffer_segments,
+                recorder._concat_only, recorder._log, recorder._notify,
+                recorder._final, recorder._manual_segments,
+                recorder._manual_first, recorder.BUFFER_DIR)
+    notices, logs = [], []
+    recorder._closed_segments = closed
+    recorder._mux_buffer_segments = boom
+    recorder._concat_only = lambda *args: False
+    recorder._log = logs.append
+    recorder._notify = notices.append
+    recorder._final = final
+    recorder._manual_segments = set()
+    recorder._manual_first = None
+    recorder.BUFFER_DIR = root
+    try:
+        try:
+            recorder._save_buffer_recording()
+        except Exception as e:
+            raise AssertionError(f"a buffer save error escaped: {e!r}")
+    finally:
+        (recorder._closed_segments, recorder._mux_buffer_segments,
+         recorder._concat_only, recorder._log, recorder._notify,
+         recorder._final, recorder._manual_segments,
+         recorder._manual_first, recorder.BUFFER_DIR) = original
+    check(any("save failed" in text for text in notices),
+          f"a failed buffer save gave no failure notice: {notices!r}")
+    check(any("recording save failed" in text for text in logs),
+          f"a failed buffer save was not logged: {logs!r}")
+    check(not listfile.exists(), "a failed buffer save left its list file")
+    check(not part.exists(), "a failed buffer save left its part file")
+    check(not final.exists(), "a failed buffer save published a clip")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6691,7 +6742,8 @@ def main():
              test_buffer_supervisor_waits_after_kill,
              test_buffer_start_bails_when_audio_thread_lingers,
              test_stop_survives_video_stat_loss_after_has_video,
-             test_stop_saves_video_when_audio_tail_fails]
+             test_stop_saves_video_when_audio_tail_fails,
+             test_buffer_recording_mux_error_reports_failure]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
