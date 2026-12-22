@@ -1765,6 +1765,7 @@ def _take_screenshot():
             n += 1
         # Write beside the final name, then rename, so the library never shows
         # a half-written PNG.
+        captured = False
         try:
             r = subprocess.run(
                 [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
@@ -1773,31 +1774,41 @@ def _take_screenshot():
                  "-vf", "hwdownload,format=bgra", "-frames:v", "1", str(tmp)],
                 check=False, creationflags=subprocess.CREATE_NO_WINDOW,
                 timeout=SHOT_TIMEOUT)
-            if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
-                # One locked name (a scanner holding the file) must not throw
-                # away a capture that is already on disk.
-                target = out
-                while True:
-                    if not target.exists():
-                        try:
-                            os.replace(tmp, target)
-                            break
-                        except OSError:
-                            pass
-                    if n > 20:
-                        raise OSError(f"screenshot rename failed: {target}")
-                    target = SHOT_DIR / f"{stamp}_screenshot_{n}.png"
-                    n += 1
-                _log(f"screenshot saved: {target.name}")
-                _notify(f"Screenshot saved: {target.name}")
-                return
+            if r.returncode == 0:
+                try:
+                    size = tmp.stat().st_size
+                except FileNotFoundError:
+                    size = 0
+                except OSError:
+                    # A scanner can lock the fresh file; keep the capture.
+                    size = 1
+                if size > 0:
+                    captured = True
+                    # One locked name (a scanner holding the file) must not
+                    # throw away a capture that is already on disk.
+                    target = out
+                    while True:
+                        if not target.exists():
+                            try:
+                                os.replace(tmp, target)
+                                break
+                            except OSError:
+                                pass
+                        if n > 20:
+                            raise OSError(f"screenshot rename failed: {target}")
+                        target = SHOT_DIR / f"{stamp}_screenshot_{n}.png"
+                        n += 1
+                    _log(f"screenshot saved: {target.name}")
+                    _notify(f"Screenshot saved: {target.name}")
+                    return
             _log(f"screenshot failed ({r.returncode})")
         except Exception as e:
             _log(f"screenshot failed: {e!r}")
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass  # a scanner still holds it; the next capture gets a new name
+        if not captured:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass  # a scanner still holds it; the next capture gets a new name
         _notify("Screenshot failed - see recorder.log")
     finally:
         _shot_lock.release()
