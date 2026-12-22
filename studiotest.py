@@ -6587,6 +6587,49 @@ def test_buffer_recording_mux_error_reports_failure(root):
     check(not final.exists(), "a failed buffer save published a clip")
 
 
+def test_screenshot_survives_stat_race(root):
+    import recorder
+    shots = root / "shot-stat-race"
+    notices = []
+    capture = {"done": False, "failed": False}
+    real_stat = Path.stat
+
+    def fake_run(cmd, **kwargs):
+        Path(cmd[-1]).write_bytes(b"png")
+        capture["done"] = True
+        return SimpleNamespace(returncode=0)
+
+    def flaky_stat(self, *args, **kwargs):
+        if (capture["done"] and not capture["failed"]
+                and self.name.endswith(".part.png")):
+            capture["failed"] = True
+            raise OSError("scanner held the part file")
+        return real_stat(self, *args, **kwargs)
+
+    original = (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+                recorder._log, Path.stat)
+    recorder.SHOT_DIR = shots
+    recorder.subprocess.run = fake_run
+    recorder._notify = notices.append
+    recorder._log = lambda text: None
+    Path.stat = flaky_stat
+    try:
+        try:
+            recorder._take_screenshot()
+        except OSError as e:
+            raise AssertionError(f"a screenshot stat race raised: {e!r}")
+    finally:
+        (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+         recorder._log, Path.stat) = original
+    pngs = [p for p in shots.glob("*.png") if ".part." not in p.name]
+    check(len(pngs) == 1,
+          f"a stat race lost the screenshot: {list(shots.iterdir())!r}")
+    check(pngs[0].read_bytes() == b"png",
+          "the screenshot was not published intact")
+    check(any(text.startswith("Screenshot saved") for text in notices),
+          f"no saved notice after the stat race: {notices!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6743,7 +6786,8 @@ def main():
              test_buffer_start_bails_when_audio_thread_lingers,
              test_stop_survives_video_stat_loss_after_has_video,
              test_stop_saves_video_when_audio_tail_fails,
-             test_buffer_recording_mux_error_reports_failure]
+             test_buffer_recording_mux_error_reports_failure,
+             test_screenshot_survives_stat_race]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
