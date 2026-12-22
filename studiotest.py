@@ -6299,6 +6299,65 @@ def test_buffer_supervisor_waits_after_kill(root):
     check(waited, f"the killed ffmpeg was not waited for: {events!r}")
 
 
+def test_buffer_start_bails_when_audio_thread_lingers(root):
+    import recorder
+    started = []
+
+    class StuckThread:
+        def __init__(self):
+            self.joins = []
+
+        def is_alive(self):
+            return True
+
+        def join(self, timeout=None):
+            self.joins.append(timeout)
+
+    stuck = StuckThread()
+    original = (recorder.BUFFER_DIR, recorder._buffer_supervisor,
+                recorder._buffer_audio_loop, recorder._mic_loop,
+                recorder._buffer_on, recorder._buffer_thread,
+                recorder._buf_audio_thread, recorder._mic_thread,
+                recorder._quitting, recorder._save_lock, recorder._buffer_lock,
+                recorder._log, recorder._notify, recorder._buffer_stop.is_set(),
+                recorder._buf_audio_stop.is_set(), recorder._mic_stop.is_set(),
+                list(recorder._buffer_cuts))
+    recorder.BUFFER_DIR = root / "buffer-linger"
+    recorder._buffer_supervisor = lambda: started.append("video")
+    recorder._buffer_audio_loop = lambda: started.append("audio")
+    recorder._mic_loop = lambda: started.append("mic")
+    recorder._buffer_on = False
+    recorder._buffer_thread = None
+    recorder._buf_audio_thread = stuck
+    recorder._mic_thread = None
+    recorder._quitting = False
+    recorder._save_lock = threading.Lock()
+    recorder._buffer_lock = threading.Lock()
+    recorder._log = lambda text: None
+    recorder._notify = lambda text: None
+    try:
+        ok = recorder._buffer_start_locked()
+        check(not ok,
+              "buffer restarted while its audio thread was still alive")
+        check(not started,
+              f"buffer launched duplicate capture threads: {started!r}")
+        check(not recorder._buffer_on,
+              "buffer marked on beside a lingering audio thread")
+        check(stuck.joins, "the lingering audio thread was not awaited")
+    finally:
+        (recorder.BUFFER_DIR, recorder._buffer_supervisor,
+         recorder._buffer_audio_loop, recorder._mic_loop,
+         recorder._buffer_on, recorder._buffer_thread,
+         recorder._buf_audio_thread, recorder._mic_thread,
+         recorder._quitting, recorder._save_lock, recorder._buffer_lock,
+         recorder._log, recorder._notify) = original[:13]
+        for event, was_set in ((recorder._buffer_stop, original[13]),
+                               (recorder._buf_audio_stop, original[14]),
+                               (recorder._mic_stop, original[15])):
+            event.set() if was_set else event.clear()
+        recorder._buffer_cuts[:] = original[16]
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6451,7 +6510,8 @@ def main():
              test_studio_starts_with_blocked_capture_folder,
              test_replay_save_survives_unlinkable_listfile,
              test_import_survives_blocked_capture_folder,
-             test_buffer_supervisor_waits_after_kill]
+             test_buffer_supervisor_waits_after_kill,
+             test_buffer_start_bails_when_audio_thread_lingers]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
