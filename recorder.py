@@ -1365,6 +1365,10 @@ def _buffer_supervisor():
                 _buffer_proc.wait(10)
             except subprocess.TimeoutExpired:
                 _buffer_proc.kill()
+                try:
+                    _buffer_proc.wait(5)
+                except Exception:
+                    pass
         if _buffer_stop.is_set():
             break
         if changed:
