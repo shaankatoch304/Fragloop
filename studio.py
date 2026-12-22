@@ -740,6 +740,8 @@ def thumbnail(path):
                           str(part)])
                 if r.returncode != 0:
                     raise OSError(f"ffmpeg exited {r.returncode}")
+                if load_image(part) is None:
+                    raise OSError("ffmpeg wrote no usable frame")
             except (OSError, subprocess.TimeoutExpired):
                 # Never cache a partial frame: it would be reused for this clip.
                 try:
