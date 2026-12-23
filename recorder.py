@@ -26,6 +26,7 @@ from pathlib import Path
 import pyaudiowpatch as pyaudio
 import pystray
 import comtypes
+import mobile
 from PIL import Image, ImageDraw
 from pycaw.pycaw import AudioUtilities
 
@@ -390,6 +391,14 @@ def _log(text):
                 f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {text}\n")
     except OSError:
         pass
+
+
+def _auto_send(path):
+    """Hand a freshly saved clip to the phone export; never blocks a save."""
+    try:
+        mobile.auto_export(path, _log)
+    except Exception as e:
+        _log(f"auto-export error: {e!r}")
 
 
 def _loopback_device(pa, name=None):
@@ -1695,12 +1704,14 @@ def _save_replay():
                 if _concat_only(chosen_paths, listfile, out.with_suffix(".mkv")):
                     _log(f"replay kept as {out.stem}.mkv")
                     _notify("Saved as .mkv (rename failed)")
+                    _auto_send(out.with_suffix(".mkv"))
                 else:
                     _log("replay save failed: rename failed")
                     _notify("Replay save failed - see recorder.log")
             else:
                 _log(f"replay saved: {out.name} ({dur:.0f}s)")
                 _notify(f"Saved {out.name}")
+                _auto_send(out)
         else:
             _log("replay save failed: concat or mux")
             _notify("Replay save failed - see recorder.log")
@@ -1800,6 +1811,7 @@ def _take_screenshot():
                         n += 1
                     _log(f"screenshot saved: {target.name}")
                     _notify(f"Screenshot saved: {target.name}")
+                    _auto_send(target)
                     return
             _log(f"screenshot failed ({r.returncode})")
         except Exception as e:
@@ -2056,10 +2068,12 @@ def _save_buffer_recording():
             else:
                 _log(f"recording saved: {_final.name} ({dur:.0f}s)")
                 _notify(f"Saved {_final.name}")
+                _auto_send(_final)
         elif _concat_only(chosen, listfile, _final.with_suffix(".mkv")):
             # Keep an hour of video even when the audio mux fails.
             _log(f"recording mux failed; kept {_final.stem}.mkv")
             _notify("Saved as .mkv (mux failed)")
+            _auto_send(_final.with_suffix(".mkv"))
         else:
             _log("recording save failed: concat failed")
             _notify("Recording save failed - see recorder.log")
@@ -2222,6 +2236,7 @@ def _stop_locked():
                     pass  # still held by the audio thread; harmless leftover
             _log(f"recording saved: {_final.name}")
             _notify(f"Saved {_final.name}")
+            _auto_send(_final)
             return
     _log(f"recording mux failed ({rc})")
     try:
@@ -2242,6 +2257,7 @@ def _stop_locked():
         _notify("Recording save failed - see recorder.log")
     else:
         _notify(f"Saved as {fallback.name} (mux failed)")
+        _auto_send(fallback)
 
 
 def _toggle(icon=None, item=None):

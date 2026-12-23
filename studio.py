@@ -5,18 +5,21 @@ Videos\\Captures. Double-click a clip to play it.
 """
 import ctypes
 import hashlib
+import json
 import math
 import os
 import queue
 import random
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 
+import mobile
 import recorder
 from PySide6.QtCore import (QByteArray, QEasingCurve, QEvent,
                             QFileSystemWatcher, QMimeData, QObject, QPointF,
@@ -28,10 +31,10 @@ from PySide6.QtGui import (QColor, QCursor, QDrag, QGuiApplication, QIcon,
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox,
                                QComboBox, QDialog,
                                QFrame, QGraphicsOpacityEffect, QHBoxLayout,
-                               QLabel, QListWidget, QListWidgetItem,
-                               QMainWindow, QMenu, QMessageBox, QPushButton,
-                               QScrollArea, QSizePolicy, QSlider, QStackedWidget,
-                               QVBoxLayout, QWidget)
+                               QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMainWindow, QMenu, QMessageBox,
+                               QPushButton, QScrollArea, QSizePolicy, QSlider,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 APP_DIR = (Path(sys.executable).resolve().parent
            if getattr(sys, "frozen", False) else Path(__file__).resolve().parent)
@@ -49,7 +52,7 @@ BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 THUMB_W, THUMB_H = 148, 84
 STRIP_FRAMES = 12
 STRIP_WIDTH = 260
-APP_VERSION = "0.4.13"
+APP_VERSION = "1.0.0"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
@@ -104,12 +107,14 @@ QListWidget#nav::item { color: #aab2c4; padding: 10px 14px; border-radius: 10px;
 QListWidget#nav::item:hover { background: #14181f; color: #eef1f6; }
 QListWidget#nav::item:selected { background: #1a1f29; color: #eef1f6; }
 QFrame#navline { background: #222835; border: none; }
-QPushButton#setOpen {
+QPushButton#setOpen, QPushButton#mobileBtn {
     color: #c3cad8; background: #14181f; border: 1px solid #222835;
     border-radius: 10px; padding: 6px 14px;
     font-family: "Segoe UI"; font-size: 11px;
 }
-QPushButton#setOpen:hover { background: #1a1f29; border-color: #2b3342; }
+QPushButton#setOpen:hover, QPushButton#mobileBtn:hover {
+    background: #1a1f29; border-color: #2b3342;
+}
 QPushButton#prefsClose {
     background: transparent; border: none; border-radius: 10px;
 }
@@ -306,6 +311,24 @@ QLabel#trimDur {
 }
 QLabel#trimHint {
     color: #7a7a7a; font-family: "Segoe UI"; font-size: 10px;
+}
+QDialog#pairDialog { background: #0e1117; }
+QListWidget#pairList {
+    background: #14181f; color: #e6e9f0; border: 1px solid #222835;
+    border-radius: 10px; padding: 4px; outline: none;
+    font-family: "Segoe UI"; font-size: 12px;
+}
+QListWidget#pairList::item { padding: 7px 8px; border-radius: 7px; }
+QListWidget#pairList::item:selected { background: #1a1f29; color: #eef1f6; }
+QLineEdit#pairInput {
+    color: #eef1f6; background: #14181f; border: 1px solid #222835;
+    border-radius: 10px; padding: 7px 10px;
+    font-family: "Segoe UI"; font-size: 12px;
+    selection-background-color: #2f5d9e;
+}
+QLineEdit#pairInput:focus { border-color: #6f7789; }
+QLabel#pairError {
+    color: #ff8a95; font-family: "Segoe UI"; font-size: 11px;
 }
 """
 
@@ -1319,7 +1342,8 @@ class Settings(QDialog):
             "Use the arrow keys to choose a page")
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        for name in ("General", "Appearance", "Clips", "Storage", "About"):
+        for name in ("General", "Appearance", "Clips", "Mobile", "Storage",
+                     "About"):
             item = QListWidgetItem(name)
             item.setSizeHint(QSize(0, 38))
             self.nav.addItem(item)
@@ -1343,8 +1367,8 @@ class Settings(QDialog):
         outer.addLayout(foot)
 
         for page in (self.general_page(), self.appearance_page(),
-                     self.clips_page(), self.storage_page(),
-                     self.about_page()):
+                     self.clips_page(), self.mobile_page(),
+                     self.storage_page(), self.about_page()):
             # Pages can outgrow the fixed window (the General page already
             # does at 100% scaling), so let each one scroll instead of
             # clipping its last rows.
@@ -1614,6 +1638,58 @@ class Settings(QDialog):
         lay.addWidget(hint)
         lay.addStretch(1)
         return page
+
+    def mobile_page(self):
+        page, lay = self.page("Mobile")
+        self.section(lay, "Phone")
+        self.mobile_status = QLabel()
+        self.mobile_status.setObjectName("rowLabel")
+        self.mobile_status.setWordWrap(True)
+        lay.addWidget(self.mobile_status)
+        row = QHBoxLayout()
+        pair = QPushButton("Pair phone…")
+        pair.setObjectName("mobileBtn")
+        pair.setAccessibleName("Pair a phone")
+        pair.setCursor(Qt.PointingHandCursor)
+        pair.clicked.connect(lambda: self._call("pair_phone"))
+        row.addWidget(pair)
+        self.mobile_forget = QPushButton("Forget phone")
+        self.mobile_forget.setObjectName("mobileBtn")
+        self.mobile_forget.setAccessibleName("Forget the paired phone")
+        self.mobile_forget.setCursor(Qt.PointingHandCursor)
+        self.mobile_forget.clicked.connect(lambda: self._call("forget_phone"))
+        row.addWidget(self.mobile_forget)
+        row.addStretch(1)
+        lay.addLayout(row)
+
+        self.section(lay, "Automatic")
+        self.check(lay, "Send new recordings, replays and screenshots "
+                        "to my phone", "mobile_auto_export", False)
+        note = QLabel("Clips are sent straight to your phone's gallery over "
+                      "your home Wi-Fi. Nothing is uploaded to the cloud.")
+        note.setObjectName("rowValue")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        lay.addStretch(1)
+        self.update_mobile()
+        return page
+
+    def _call(self, name):
+        action = getattr(self.studio, name, None)
+        if action is not None:
+            action()
+
+    def update_mobile(self):
+        raw = self.studio.settings.value("mobile_phone", "")
+        phone = mobile.parse_phone(raw if isinstance(raw, str) else "")
+        if phone:
+            self.mobile_status.setText(
+                f"{phone['name'] or 'Phone'} is paired. Clips go to "
+                "Movies\\Fragloop and Pictures\\Fragloop on the phone.")
+            self.mobile_forget.show()
+        else:
+            self.mobile_status.setText("No phone paired yet.")
+            self.mobile_forget.hide()
 
     def storage_page(self):
         page, lay = self.page("Storage")
@@ -3180,17 +3256,217 @@ class TrimDialog(QDialog):
                     QMessageBox.Ok, self).exec()
 
 
+class PairPhoneDialog(QDialog):
+    """Find a phone on the Wi-Fi and pair with the code it shows."""
+
+    found = Signal(list)
+    paired = Signal(object)
+    pair_failed = Signal(str)
+
+    def __init__(self, studio):
+        super().__init__(studio)
+        self.studio = studio
+        self.phone = None
+        self._phones = []
+        self._busy = False
+        self.setObjectName("pairDialog")
+        self.setWindowTitle("Pair phone")
+        self.setWindowIcon(app_icon())
+        self.setWindowModality(Qt.WindowModal)
+        self.setFixedSize(460, 430)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 20, 22, 18)
+        lay.setSpacing(10)
+
+        title = QLabel("Pair your phone")
+        title.setObjectName("pageTitle")
+        lay.addWidget(title)
+        hint = QLabel(
+            "Open Fragloop Mobile on your phone and keep it on the same Wi-Fi "
+            "as this PC. Pick the phone below, then type the 6-digit code "
+            "shown in the app.")
+        hint.setObjectName("rowValue")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+
+        row = QHBoxLayout()
+        self.status = QLabel("Looking for phones…")
+        self.status.setObjectName("rowLabel")
+        row.addWidget(self.status)
+        row.addStretch(1)
+        again = QPushButton("Search again")
+        again.setObjectName("setOpen")
+        again.setAccessibleName("Search for phones again")
+        again.setCursor(Qt.PointingHandCursor)
+        again.clicked.connect(self.scan)
+        row.addWidget(again)
+        lay.addLayout(row)
+
+        self.list = QListWidget()
+        self.list.setObjectName("pairList")
+        self.list.setFixedHeight(96)
+        self.list.currentRowChanged.connect(lambda _row: self._sync())
+        lay.addWidget(self.list)
+
+        manual = QHBoxLayout()
+        addr_label = QLabel("Phone address")
+        addr_label.setObjectName("rowLabel")
+        manual.addWidget(addr_label)
+        self.address = QLineEdit()
+        self.address.setObjectName("pairInput")
+        self.address.setPlaceholderText("Optional, e.g. 192.168.1.50")
+        self.address.textChanged.connect(lambda _text: self._sync())
+        manual.addWidget(self.address, 1)
+        lay.addLayout(manual)
+
+        code_row = QHBoxLayout()
+        code_label = QLabel("6-digit code")
+        code_label.setObjectName("rowLabel")
+        code_row.addWidget(code_label)
+        self.code = QLineEdit()
+        self.code.setObjectName("pairInput")
+        self.code.setPlaceholderText("123456")
+        self.code.setMaxLength(7)
+        self.code.setFixedWidth(120)
+        self.code.textChanged.connect(lambda _text: self._sync())
+        self.code.returnPressed.connect(self.start_pair)
+        code_row.addWidget(self.code)
+        code_row.addStretch(1)
+        lay.addLayout(code_row)
+
+        self.error = QLabel()
+        self.error.setObjectName("pairError")
+        self.error.setWordWrap(True)
+        lay.addWidget(self.error)
+        lay.addStretch(1)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.setObjectName("trimCancel")
+        cancel.setFixedHeight(32)
+        cancel.setCursor(Qt.PointingHandCursor)
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(cancel)
+        self.go = QPushButton("Pair")
+        self.go.setObjectName("trimGo")
+        self.go.setFixedHeight(32)
+        self.go.setCursor(Qt.PointingHandCursor)
+        self.go.clicked.connect(self.start_pair)
+        buttons.addWidget(self.go)
+        lay.addLayout(buttons)
+
+        self.found.connect(self._on_found)
+        self.paired.connect(self._on_paired)
+        self.pair_failed.connect(self._on_failed)
+        self._sync()
+        self.scan()
+
+    def scan(self):
+        if self._busy:
+            return
+        self.status.setText("Looking for phones…")
+        threading.Thread(target=self._scan_worker, daemon=True).start()
+
+    def _scan_worker(self):
+        try:
+            phones = mobile.discover(timeout=2.5)
+        except Exception:
+            phones = []
+        try:
+            self.found.emit(phones)
+        except RuntimeError:
+            pass  # the dialog closed while scanning
+
+    def _on_found(self, phones):
+        self._phones = phones
+        self.list.clear()
+        for phone in phones:
+            self.list.addItem(f"{phone['name'] or 'Phone'}  ·  "
+                              f"{phone['host']}")
+        if phones:
+            self.list.setCurrentRow(0)
+            self.status.setText(
+                f"Found {len(phones)} phone"
+                f"{'s' if len(phones) != 1 else ''} on this network")
+        else:
+            self.status.setText("No phone found. Open the phone app on the "
+                                "same Wi-Fi, or type its address below.")
+        self._sync()
+
+    def _sync(self):
+        row = self.list.currentRow()
+        has_target = 0 <= row < len(self._phones) or bool(
+            self.address.text().strip())
+        code = "".join(ch for ch in self.code.text() if ch.isdigit())
+        self.go.setEnabled(not self._busy and has_target and len(code) == 6)
+
+    def start_pair(self):
+        if self._busy:
+            return
+        code = "".join(ch for ch in self.code.text() if ch.isdigit())
+        if len(code) != 6:
+            self.error.setText("Enter the 6-digit code shown in the phone app.")
+            return
+        row = self.list.currentRow()
+        phone = self._phones[row] if 0 <= row < len(self._phones) else None
+        address = self.address.text().strip()
+        if phone is None and not address:
+            self.error.setText("Pick a phone from the list or type its "
+                               "address.")
+            return
+        self._busy = True
+        self.error.setText("")
+        self.status.setText("Pairing…")
+        self._sync()
+        threading.Thread(target=self._pair_worker,
+                         args=(phone, address, code), daemon=True).start()
+
+    def _pair_worker(self, phone, address, code):
+        try:
+            if phone is None:
+                hosts = mobile.discover(timeout=1.5, hosts=[address])
+                if not hosts:
+                    raise mobile.MobileError(
+                        f"No phone answered at {address}")
+                phone = hosts[0]
+            result = mobile.pair(phone["host"], phone["port"], code,
+                                 socket.gethostname())
+        except Exception as e:
+            try:
+                self.pair_failed.emit(str(e) or "Pairing failed")
+            except RuntimeError:
+                pass
+            return
+        try:
+            self.paired.emit(result)
+        except RuntimeError:
+            pass
+
+    def _on_paired(self, phone):
+        self.phone = phone
+        self.studio.set_mobile_phone(phone)
+        self.accept()
+
+    def _on_failed(self, message):
+        self._busy = False
+        self.status.setText("Not paired")
+        self.error.setText(message)
+        self._sync()
+
+
 class ClipRow(QWidget):
     open_failed = Signal(str)
 
     def __init__(self, path, on_delete, confirm=None, trim_done=None,
-                 on_select=None, selected=False):
+                 on_select=None, selected=False, on_send=None):
         super().__init__()
         self.path = path
         self._on_delete = on_delete
         self._confirm = confirm
         self._trim_done = trim_done
         self._on_select = on_select
+        self._on_send = on_send
         self.open_failed.connect(self._open_failed)
         self.pending = ".part." in path.name
         self.shot = path.suffix.lower() == ".png"
@@ -3456,6 +3732,9 @@ class ClipRow(QWidget):
         trim.setEnabled(not self.pending and not self.shot)
         # Let the menu close before the dialog opens.
         trim.triggered.connect(lambda: QTimer.singleShot(0, self._trim))
+        send = menu.addAction("Send to phone")
+        send.setEnabled(not self.pending)
+        send.triggered.connect(self._send)
         reveal = menu.addAction("Open file location")
         reveal.setEnabled(not self.pending)
         reveal.triggered.connect(self._reveal)
@@ -3480,6 +3759,11 @@ class ClipRow(QWidget):
 
     def _copy_path(self):
         QApplication.clipboard().setText(str(self.path))
+
+    def _send(self):
+        if self.pending or self._on_send is None:
+            return
+        self._on_send(self.path)
 
     def _trim(self):
         if self.pending or self.shot or self._trim_done is None:
@@ -3595,6 +3879,7 @@ class ClipRow(QWidget):
 
 class Studio(QMainWindow):
     trim_done = Signal(str, list, int)
+    mobile_done = Signal(object)
     _last_windowed = None
     _edge_cursor = None
     _resize_grab = None
@@ -3613,6 +3898,7 @@ class Studio(QMainWindow):
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setMinimumSize(760, 520)
         self.trim_done.connect(self.trim_result)
+        self.mobile_done.connect(self._mobile_done)
         self.settings = QSettings("Fragloop", "Studio")
         self._last_windowed = None
         self._edge_cursor = None
@@ -3728,6 +4014,13 @@ class Studio(QMainWindow):
         self.select_all.setAccessibleName("Select all items")
         self.select_all.clicked.connect(self.toggle_select_all)
         bar.addWidget(self.select_all)
+        self.bulk_send = QPushButton("Send to phone")
+        self.bulk_send.setObjectName("barBtn")
+        self.bulk_send.setCursor(Qt.PointingHandCursor)
+        self.bulk_send.setToolTip("Send the selected items to your paired phone")
+        self.bulk_send.setAccessibleName("Send selected items to phone")
+        self.bulk_send.clicked.connect(self.send_selected)
+        bar.addWidget(self.bulk_send)
         self.bulk_delete = QPushButton("Delete selected")
         self.bulk_delete.setObjectName("bulkDelete")
         self.bulk_delete.setCursor(Qt.PointingHandCursor)
@@ -4041,6 +4334,8 @@ class Studio(QMainWindow):
         n = len(self._selected)
         self.bulk_delete.setText(f"Delete selected ({n})")
         self.bulk_delete.setVisible(n > 0)
+        self.bulk_send.setText(f"Send to phone ({n})")
+        self.bulk_send.setVisible(n > 0)
         live = [row for row in rows if not row.pending]
         self.select_all.setVisible(bool(live))
         self.select_all.setText(
@@ -4078,6 +4373,97 @@ class Studio(QMainWindow):
                 return
         self._selected.difference_update(str(p) for p in paths)
         self.refresh()
+
+    def set_mobile_phone(self, phone):
+        if phone is None:
+            self.settings.setValue("mobile_phone", "")
+        else:
+            self.settings.setValue("mobile_phone",
+                                   json.dumps(phone, separators=(",", ":")))
+        self.settings.sync()  # the engine reads the same value live
+        if self.settings_dialog is not None:
+            self.settings_dialog.update_mobile()
+
+    def forget_phone(self):
+        self.set_mobile_phone(None)
+
+    def pair_phone(self):
+        dialog = PairPhoneDialog(self)
+        try:
+            accepted = dialog.exec() == QDialog.Accepted
+        finally:
+            dialog.deleteLater()
+        return accepted and dialog.phone is not None
+
+    def send_selected(self):
+        paths = [Path(p) for p in sorted(self._selected)
+                 if Path(p).exists() and ".part." not in Path(p).name]
+        self.send_to_phone(paths)
+
+    def send_to_phone(self, paths):
+        if isinstance(paths, (str, Path)):
+            paths = [paths]
+        paths = [Path(p) for p in paths
+                 if Path(p).exists() and ".part." not in Path(p).name]
+        if not paths:
+            return
+        phone = mobile.load_phone()
+        if phone is None:
+            if not self.pair_phone():
+                return
+            phone = mobile.load_phone()
+            if phone is None:
+                return
+        threading.Thread(target=self._send_worker, args=(phone, paths),
+                         daemon=True).start()
+
+    def _send_worker(self, phone, paths):
+        sent = 0
+        errors = []
+        auth = False
+        name = phone.get("name") or "phone"
+        for path in paths:
+            try:
+                phone = mobile.send(phone, path)
+                sent += 1
+            except mobile.AuthError as e:
+                errors.append(f"{path.name}: {e}")
+                auth = True
+                break
+            except mobile.MobileError as e:
+                errors.append(f"{path.name}: {e}")
+        result = {"sent": sent, "total": len(paths), "errors": errors,
+                  "auth": auth, "name": name}
+        try:
+            # Studio owns this signal, so a refresh cannot drop the result.
+            self.mobile_done.emit(result)
+        except RuntimeError:
+            pass  # the window is closing
+
+    def _mobile_done(self, result):
+        if result["auth"]:
+            self.set_mobile_phone(None)
+        sent, total = result["sent"], result["total"]
+        errors = result["errors"]
+        name = result["name"] or "phone"
+        if sent == total:
+            icon, title = QMessageBox.Information, "Sent to phone"
+            text = (f"Sent to {name}." if total == 1
+                    else f"Sent {sent} clips to {name}.")
+        elif sent:
+            icon, title = QMessageBox.Warning, "Some clips were not sent"
+            text = f"Sent {sent} of {total} clips to {name}."
+        else:
+            icon, title = QMessageBox.Warning, "Could not send to phone"
+            text = f"Nothing was sent to {name}."
+        box = QMessageBox(icon, title, text, QMessageBox.Ok, self)
+        box.setTextFormat(Qt.PlainText)
+        if errors:
+            lines = "\n".join(errors[:6])
+            if len(errors) > 6:
+                lines += f"\n… and {len(errors) - 6} more"
+            box.setInformativeText(lines)
+        box.exec()
 
     def confirm_delete(self, path):
         paths = (list(path) if isinstance(path, (list, tuple, set))
@@ -4250,7 +4636,8 @@ class Studio(QMainWindow):
             try:
                 row = ClipRow(path, self.refresh, self.confirm_delete,
                               self.trim_done, self._row_selected,
-                              str(path) in self._selected)
+                              str(path) in self._selected,
+                              on_send=self.send_to_phone)
             except OSError:
                 continue  # deleted between the scan and the row build
             self.list.insertWidget(self.list.count() - 1, row)

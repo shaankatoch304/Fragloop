@@ -78,6 +78,11 @@ cleanup.
 - **Multi-select delete** — tick items in the library, or use Select all, and
   choose Delete selected to move them to the Recycle Bin together. A failed
   item stays selected with a warning so you can retry.
+- **Send to phone** — pair the Fragloop Mobile app on Android once, then
+  right-click any clip or select several and click Send to phone. With
+  auto-send on, every new recording, replay and screenshot goes to your phone's
+  gallery over the local Wi-Fi, with no cloud and no account. See
+  [Phone export](#phone-export-fragloop-mobile).
 - **Filmora-style trimming and splitting** - right-click a clip and choose Trim
   for a dark filmstrip timeline that mirrors Filmora: a flat timecode ruler, a
   blue audio lane, white edge handles, an orange playhead, and undo / redo /
@@ -103,6 +108,38 @@ cleanup.
 ## Trim editor
 
 ![Fragloop trim editor](docs/trim.png)
+
+## Phone export (Fragloop Mobile)
+
+Fragloop Studio can send clips and screenshots straight to an Android phone
+on the same Wi-Fi. Transfers use UDP discovery (port 47825) and HTTP upload
+(port 47826) on your local network only; nothing is uploaded to the cloud.
+
+1. On the phone, install `Fragloop-Mobile-1.0.3.apk` from the releases page
+   (allow "Install unknown apps" once) and open it. It shows a 6-digit pair
+   code.
+2. On the PC, open Fragloop Studio → Settings → Mobile → **Pair phone…**.
+   Pick the phone in the list (or type its address) and enter the code.
+3. Right-click a clip → **Send to phone**, or tick several clips and click
+   **Send to phone (N)** in the toolbar. Videos land in `Movies/Fragloop`,
+   screenshots in `Pictures/Fragloop`. Fragloop Mobile lists every received
+   file with a preview and opens it from the same Gallery copy (nothing is
+   stored twice). Hold a file (or tap its ⋮ button) to open, share it with
+   WhatsApp, Instagram and other apps through Android's share sheet, or
+   delete it from the phone and Gallery. The **Update now** button checks the
+   latest GitHub release for a newer `Fragloop-Mobile-*.apk` asset, downloads
+   it over HTTPS and hands it to Android's installer (allow "Install unknown
+   apps" for Fragloop Mobile once; sideloaded builds keep the same signing
+   key so updates keep pairing and settings).
+4. For hands-off sending, tick *Send new recordings, replays and screenshots
+   to my phone*. The recorder engine sends each new file in the background;
+   if the phone is off or away from Wi-Fi the file stays on the PC.
+
+If the phone is not found, check that both devices are on the same Wi-Fi
+network (guest networks often block device-to-device traffic) and allow
+Fragloop Mobile through Windows Firewall if prompted. Only one phone can be
+paired at a time; use **Forget phone** in Preferences or **Unpair phone** in
+the app to change devices.
 
 ## Requirements
 
@@ -228,15 +265,18 @@ hardware encoder failed, and expect a lower frame rate on the software path.
 app.py            entry point; window mode spawns the engine
 recorder.py       engine: hotkeys, buffer, GPU capture, audio, saves
 studio.py         PySide6 clip library window
+mobile.py         phone export: discovery, pairing, uploads, settings
+android/          Fragloop Mobile app source (Java, built without Gradle)
 Fragloop.spec     PyInstaller build definition
 version_info.txt  Windows version resource for Fragloop.exe
 installer/        Inno Setup script
-scripts/          release build script
+scripts/          release build script and Android APK build script
 icon.ico          application icon
 docs/             README screenshots
 selftest.py       headless recording smoke test
 buftest.py        headless buffer smoke test
 studiotest.py     headless Studio row and library checks
+mobiletest.py     headless phone export checks (fake phone on loopback)
 hotkeytest.py     hotkey toggle guard (no capture)
 sendkey.py        synthetic hotkey helper
 ```

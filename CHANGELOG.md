@@ -1,7 +1,24 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 - 2026-12-23
 
+- Phone export (Fragloop Mobile 1.0.3): pair an Android phone over local
+  Wi-Fi with a 6-digit code, then send selected clips or screenshots to the
+  phone's gallery from the row menu or the Send to phone button. The phone
+  app lists every received file with a thumbnail, size and time, opens it
+  in the gallery, and keeps a single stored copy (re-sending the same name
+  replaces the older gallery entry). Holding a file (or tapping its ⋮
+  button) opens actions to view, share via the Android share sheet (WhatsApp,
+  Instagram, etc.) or delete it from both the list and the Gallery. An
+  "Update now" card checks the GitHub releases for a newer mobile APK and
+  installs it in place (keeping pairing and settings) after the one-time
+  Android install-unknown-apps permission. A Mobile
+  preferences page pairs or forgets the phone and toggles auto-send for new
+  recordings, replays and screenshots. The recorder engine hands each saved
+  file to a background sender so saving is never blocked; if the phone is
+  offline the file stays on the PC. Transfers are authenticated with a
+  per-pairing token, filenames are sanitized on the phone, and nothing leaves
+  the local network.
 - Engine reliability: restarting the replay buffer waits for a killed encoder
   and refuses to start duplicate capture threads while an old one is still
   alive. Stopping a recording survives a vanished video timestamp or a failed

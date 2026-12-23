@@ -985,8 +985,8 @@ def test_pending_context_menu(root):
     row = row_for(part)
     actions = row.context_menu().actions()
     labels = [a.text() for a in actions if not a.isSeparator()]
-    check(labels == ["Play", "Trim…", "Open file location", "Copy file path",
-                     "Delete"],
+    check(labels == ["Play", "Trim…", "Send to phone", "Open file location",
+                     "Copy file path", "Delete"],
           f"context menu actions {labels!r}")
     check(not any(a.isEnabled() for a in actions if not a.isSeparator()),
           "saving clip offered actions")
@@ -4891,6 +4891,7 @@ def test_select_all_hidden_for_pending_rows(root):
     listing.addStretch(1)
     fake = SimpleNamespace(list=listing, _selected=set(),
                            bulk_delete=QPushButton(),
+                           bulk_send=QPushButton(),
                            select_all=QPushButton())
     studio.Studio._update_selection_ui(fake)
     check(fake.select_all.isHidden(),
@@ -6746,6 +6747,155 @@ def test_corrupt_thumbnail_output_not_cached(root):
         studio.THUMB_DIR, studio.duration, studio._run = original
 
 
+def test_send_to_phone_menu_and_bulk_button(root):
+    path = root / "2026-12-23_send.mp4"
+    path.write_bytes(b"x")
+    sent = []
+    row = studio.ClipRow(path, lambda: None, on_send=sent.append)
+    row.resize(700, studio.THUMB_H + 20)
+    row.show()
+    app.processEvents()
+    actions = row.context_menu().actions()
+    send = next((a for a in actions if a.text() == "Send to phone"), None)
+    check(send is not None and send.isEnabled(), "Send to phone is missing")
+    send.trigger()
+    check(sent == [path], f"Send to phone handed over {sent!r}")
+
+    listing = studio.QVBoxLayout()
+    listing.addWidget(row)
+    listing.addStretch(1)
+    fake = SimpleNamespace(list=listing, _selected={str(path)},
+                           bulk_delete=QPushButton(),
+                           bulk_send=QPushButton(),
+                           select_all=QPushButton())
+    studio.Studio._update_selection_ui(fake)
+    check(not fake.bulk_send.isHidden(), "Send to phone hidden with a selection")
+    check(fake.bulk_send.text() == "Send to phone (1)",
+          f"Send to phone label {fake.bulk_send.text()!r}")
+    fake._selected = set()
+    studio.Studio._update_selection_ui(fake)
+    check(fake.bulk_send.isHidden(), "Send to phone shown with no selection")
+    row.close()
+    row.deleteLater()
+    app.processEvents()
+
+
+def test_send_worker_reports_results(root):
+    paths = [root / "one.mp4", root / "two.mp4"]
+    for path in paths:
+        path.write_bytes(b"x")
+    phone = {"id": "p1", "name": "Pixel 8", "host": "127.0.0.1", "port": 1,
+             "token": "a" * 64}
+    results = []
+    fake = SimpleNamespace(mobile_done=SimpleNamespace(emit=results.append))
+    calls = []
+    original = studio.mobile.send
+
+    def ok(target, path):
+        calls.append(path)
+        return target
+
+    studio.mobile.send = ok
+    try:
+        studio.Studio._send_worker(fake, phone, paths)
+        check(calls == paths, f"uploaded {calls!r}")
+        check(results[-1]["sent"] == 2 and not results[-1]["errors"],
+              f"success result {results[-1]!r}")
+        check(results[-1]["name"] == "Pixel 8", results[-1])
+
+        def fail(target, path):
+            raise studio.mobile.AuthError("Pair it again.")
+
+        studio.mobile.send = fail
+        studio.Studio._send_worker(fake, phone, paths)
+        check(results[-1]["sent"] == 0 and results[-1]["auth"],
+              f"auth failure result {results[-1]!r}")
+        check(any("Pair it again." in line for line in results[-1]["errors"]),
+              results[-1])
+    finally:
+        studio.mobile.send = original
+
+
+def test_preferences_mobile_page(root):
+    class MemorySettings:
+        def __init__(self):
+            self.data = {}
+
+        def value(self, key, default=None, type=None):
+            value = self.data.get(key, default)
+            if type is bool and isinstance(value, str):
+                return value.lower() in ("1", "true", "yes")
+            return value
+
+        def setValue(self, key, value):
+            self.data[key] = value
+
+        def sync(self):
+            pass
+
+    class FakeStudio(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.settings = MemorySettings()
+            self.replay_seconds = 300
+            self.root = SimpleNamespace(set_grain=lambda on: None)
+
+        def set_replay_seconds(self, value):
+            self.replay_seconds = value
+
+        def set_always_on_top(self, on):
+            pass
+
+        def refresh(self):
+            pass
+
+        def pair_phone(self):
+            pass
+
+        def forget_phone(self):
+            pass
+
+    original = studio.mic_devices
+    studio.mic_devices = lambda: []
+    try:
+        dialog = studio.Settings(FakeStudio())
+        dialog.show()
+        app.processEvents()
+        names = [dialog.nav.item(i).text() for i in range(dialog.nav.count())]
+        check("Mobile" in names, f"preferences sections {names!r}")
+        check("No phone paired yet." in dialog.mobile_status.text(),
+              dialog.mobile_status.text())
+        check(dialog.mobile_forget.isHidden(), "Forget shown with no phone")
+        import json
+        saved = {"id": "p1", "name": "Pixel 8", "host": "192.168.1.9",
+                 "port": 47826, "token": "b" * 64}
+        dialog.studio.settings.data["mobile_phone"] = json.dumps(saved)
+        dialog.update_mobile()
+        check("Pixel 8" in dialog.mobile_status.text(),
+              dialog.mobile_status.text())
+        check(not dialog.mobile_forget.isHidden(),
+              "Forget hidden with a paired phone")
+        dialog.close()
+        dialog.deleteLater()
+        app.processEvents()
+    finally:
+        studio.mic_devices = original
+
+
+def test_auto_send_hands_clip_to_mobile(root):
+    import recorder
+    calls = []
+    original = recorder.mobile.auto_export
+    recorder.mobile.auto_export = (lambda path, log=None:
+                                   calls.append((path, log)))
+    try:
+        clip = root / "saved.mp4"
+        recorder._auto_send(clip)
+    finally:
+        recorder.mobile.auto_export = original
+    check(calls == [(clip, recorder._log)], f"auto-send calls {calls!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -6907,7 +7057,11 @@ def main():
              test_trim_error_is_reported,
              test_failed_open_after_row_deleted_is_silent,
              test_player_stop_reaps_process_and_closes_pipe,
-             test_corrupt_thumbnail_output_not_cached]
+             test_corrupt_thumbnail_output_not_cached,
+             test_send_to_phone_menu_and_bulk_button,
+             test_send_worker_reports_results,
+             test_preferences_mobile_page,
+             test_auto_send_hands_clip_to_mobile]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:
