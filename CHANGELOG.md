@@ -1,5 +1,23 @@
 # Changelog
 
+## Mobile 1.0.4 - 2026-12-24
+
+- Redesigned Fragloop Mobile home screen: gradient connection card with
+  PAIRED / SETUP status, six-tile pairing code with Copy code, numbered
+  setup steps, and an Unpair button with confirmation; library totals
+  (Clips, Videos, Screenshots) and a total-size badge; filter chips (All,
+  Videos, Screenshots); file cards with rounded thumbnails, video play
+  badge, Gallery folder label and circular overflow button.
+- Redesigned file action sheet with a thumbnail header and icon action rows
+  (Open, Share, Delete), plus custom confirmation dialogs for Delete and
+  Unpair. The App updates card gets a state-colored button and a download
+  progress bar.
+- Vector icons, rounded ripples on every tappable surface, Android 11+
+  edge-to-edge system bar insets, and a privacy footer. Same protocol,
+  single-copy Gallery storage, in-app updater and signing key as 1.0.3, so
+  it upgrades in place. Built as `Fragloop-Mobile-1.0.4.apk`
+  (versionCode 5). The Windows app is unchanged at 1.0.0.
+
 ## 1.0.0 - 2026-12-23
 
 - Phone export (Fragloop Mobile 1.0.3): pair an Android phone over local

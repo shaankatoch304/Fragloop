@@ -1,11 +1,17 @@
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0e1117</item>
-        <item name="android:colorAccent">#2f80ed</item>
-        <item name="android:colorPrimary">#0e1117</item>
-        <item name="android:colorPrimaryDark">#0e1117</item>
-        <item name="android:statusBarColor">#0e1117</item>
-        <item name="android:navigationBarColor">#0e1117</item>
+        <item name="android:windowBackground">#0c1017</item>
+        <item name="android:colorBackground">#0c1017</item>
+        <item name="android:colorAccent">#2673e0</item>
+        <item name="android:colorPrimary">#0c1017</item>
+        <item name="android:colorPrimaryDark">#0c1017</item>
+        <item name="android:statusBarColor">#0c1017</item>
+        <item name="android:navigationBarColor">#0c1017</item>
         <item name="android:textColorPrimary">#eef1f6</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
     </style>
 </resources>
