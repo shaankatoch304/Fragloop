@@ -152,8 +152,9 @@ public class MainActivity extends Activity
             // fall back to the default label
         }
         prefs = getSharedPreferences(ReceiverService.PREFS, MODE_PRIVATE);
-        setupWindow();
         setContentView(buildUi());
+        // Needs the decor view, so it has to run after setContentView().
+        setupWindow();
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -230,7 +231,7 @@ public class MainActivity extends Activity
             statusTitle.setText("Connected to " + (peer == null || peer.isEmpty()
                     ? "your PC" : peer));
             statusSubtitle.setText(
-                    "Listening on Wi-Fi Â· new clips arrive automatically");
+                    "Listening on Wi-Fi · new clips arrive automatically");
             statusRing.setBackground(oval(COL_OK_BG));
             statusDot.setBackground(oval(COL_OK));
             statusPill.setText("PAIRED");
@@ -257,7 +258,7 @@ public class MainActivity extends Activity
                     codeDigits[i].setText(String.valueOf(code.charAt(i)));
                     codeDigits[i].setTextColor(COL_TEXT);
                 } else {
-                    codeDigits[i].setText("â€“");
+                    codeDigits[i].setText("–");
                     codeDigits[i].setTextColor(COL_MUTED);
                 }
             }
@@ -315,10 +316,10 @@ public class MainActivity extends Activity
         String status;
         int color = COL_MUTED;
         if (checkingUpdates) {
-            status = version + " Â· Checkingâ€¦";
+            status = version + " · Checking…";
             color = COL_SUBTEXT;
         } else if (downloadingUpdate) {
-            status = version + " Â· Downloading " + downloadPercent + "%";
+            status = version + " · Downloading " + downloadPercent + "%";
             color = COL_LINK;
         } else if (awaitingInstallPermission) {
             status = "Allow installs to finish";
@@ -327,9 +328,9 @@ public class MainActivity extends Activity
             status = "Version " + latestRelease.version + " is available";
             color = COL_LINK;
         } else if (updateCheckFailed) {
-            status = version + " Â· Couldn't check";
+            status = version + " · Couldn't check";
         } else {
-            status = version + " Â· Up to date";
+            status = version + " · Up to date";
         }
         updateSubtitle.setText(status);
         updateSubtitle.setTextColor(color);
@@ -343,11 +344,11 @@ public class MainActivity extends Activity
             updateButton.setPadding(dp(12), dp(10), dp(12), dp(10));
         }
         if (checkingUpdates) {
-            updateButton.setText("Checkingâ€¦");
+            updateButton.setText("Checking…");
             updateButton.setEnabled(false);
             updateButton.setAlpha(0.55f);
         } else if (downloadingUpdate) {
-            updateButton.setText("Updatingâ€¦");
+            updateButton.setText("Updating…");
             updateButton.setEnabled(false);
             updateButton.setAlpha(0.55f);
         } else {
@@ -388,24 +389,25 @@ public class MainActivity extends Activity
         final String current = appVersion;
         ioPool.execute(() -> {
             UpdateChecker.Release found = null;
-            boolean failed = false;
+            String failure = null;
             try {
                 found = UpdateChecker.findLatest(current);
             } catch (Exception e) {
-                failed = true;
+                failure = e.getMessage();
             }
             final UpdateChecker.Release release = found;
-            final boolean error = failed;
+            final String error = failure;
             runOnUiThread(() -> {
                 if (isDestroyed()) {
                     return;
                 }
                 checkingUpdates = false;
-                if (error) {
+                if (error != null) {
                     updateCheckFailed = true;
                     renderUpdateUi();
                     if (installIfNewer) {
-                        Toast.makeText(this, "Couldn't check for updates",
+                        Toast.makeText(this, "Couldn't check for updates"
+                                + (error.isEmpty() ? "" : ": " + error),
                                 Toast.LENGTH_SHORT).show();
                     }
                     return;
@@ -466,6 +468,7 @@ public class MainActivity extends Activity
                 if (apk.exists()) {
                     apk.delete();
                 }
+                final String reason = e.getMessage();
                 runOnUiThread(() -> {
                     if (isDestroyed()) {
                         return;
@@ -473,8 +476,9 @@ public class MainActivity extends Activity
                     downloadingUpdate = false;
                     pendingUpdateApk = null;
                     renderUpdateUi();
-                    Toast.makeText(this, "Update download failed",
-                            Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "Update download failed"
+                            + (reason == null || reason.isEmpty()
+                            ? "" : ": " + reason), Toast.LENGTH_LONG).show();
                 });
                 return;
             }
@@ -981,7 +985,7 @@ public class MainActivity extends Activity
             digit.setTextSize(27f);
             digit.setTypeface(Typeface.create("monospace", Typeface.BOLD));
             digit.setTextColor(COL_MUTED);
-            digit.setText("â€“");
+            digit.setText("–");
             digit.setBackground(rounded(0xFF0C1523, 0xFF2C405E, 13));
             LinearLayout.LayoutParams digitLp =
                     new LinearLayout.LayoutParams(0, dp(56), 1f);
@@ -1000,7 +1004,7 @@ public class MainActivity extends Activity
         steps.setBackground(rounded(0xFF0F1622, 0xFF1F2C40, 14));
         steps.setPadding(dp(12), dp(11), dp(12), dp(11));
         steps.addView(stepRow("1",
-                "Open Fragloop Studio on your PC â†’ Settings â†’ Mobile.", 0));
+                "Open Fragloop Studio on your PC → Settings → Mobile.", 0));
         steps.addView(stepRow("2",
                 "Click Pair phone, pick this phone and enter the code above.",
                 dp(8)));
@@ -1153,7 +1157,7 @@ public class MainActivity extends Activity
         headingRow.addView(filesCount, new LinearLayout.LayoutParams(WRAP, WRAP));
         section.addView(headingRow, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        TextView hint = text("Tap to open Â· Hold or use â‹® for more", 11.5f,
+        TextView hint = text("Tap to open · Hold or use ⋮ for more", 11.5f,
                 COL_MUTED, false);
         LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(MATCH, WRAP);
         hintLp.topMargin = dp(5);
@@ -1669,11 +1673,11 @@ public class MainActivity extends Activity
                 item.isImage() ? "Screenshot" : "Video");
         String size = sizeText(item.size);
         if (!size.isEmpty()) {
-            metaText.append(" Â· ").append(size);
+            metaText.append(" · ").append(size);
         }
         String when = relativeTime(item.time);
         if (!when.isEmpty()) {
-            metaText.append(" Â· ").append(when);
+            metaText.append(" · ").append(when);
         }
         return metaText.toString();
     }
@@ -1724,7 +1728,8 @@ public class MainActivity extends Activity
             window.setStatusBarColor(Color.TRANSPARENT);
             window.setNavigationBarColor(Color.TRANSPARENT);
             window.setNavigationBarContrastEnforced(false);
-            WindowInsetsController controller = window.getInsetsController();
+            WindowInsetsController controller =
+                    window.getDecorView().getWindowInsetsController();
             if (controller != null) {
                 controller.setSystemBarsAppearance(0,
                         WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS

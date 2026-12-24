@@ -1,5 +1,21 @@
 # Changelog
 
+## Mobile 1.0.5 - 2026-12-24
+
+- Fixed the Android 11+ launch crash in 1.0.4 (`PhoneWindow.getInsetsController()`
+  NullPointerException): the edge-to-edge window setup ran before
+  `setContentView()`, so no decor view existed yet and tapping the app icon
+  closed it immediately. Window setup now runs after the content view is
+  installed and gets the insets controller from the decor view.
+- Update check and download errors now include the actual reason in the toast
+  (HTTP status / network error), and the garbled separators and symbols in the
+  1.0.4 UI strings (`·`, `–`, `…`, `→`, `⋮`) are fixed.
+- Same protocol, single-copy Gallery storage, in-app updater and signing key as
+  1.0.4; pairing, settings and received clips are kept. Built as
+  `Fragloop-Mobile-1.0.5.apk` (versionCode 6). The Windows app is unchanged at
+  1.0.0. Phones on 1.0.4 must install 1.0.5 manually once because 1.0.4 cannot
+  open to reach Update now; 1.0.3 and older can update in-app.
+
 ## Mobile 1.0.4 - 2026-12-24
 
 - Redesigned Fragloop Mobile home screen: gradient connection card with

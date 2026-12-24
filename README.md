@@ -115,7 +115,7 @@ Fragloop Studio can send clips and screenshots straight to an Android phone
 on the same Wi-Fi. Transfers use UDP discovery (port 47825) and HTTP upload
 (port 47826) on your local network only; nothing is uploaded to the cloud.
 
-1. On the phone, install `Fragloop-Mobile-1.0.4.apk` from the releases page
+1. On the phone, install `Fragloop-Mobile-1.0.5.apk` from the releases page
    (allow "Install unknown apps" once) and open it. While unpaired it shows
    a 6-digit pairing code in six tiles with a Copy button; once paired the
    same card shows the connected PC, a PAIRED badge and an Unpair button.
