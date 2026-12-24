@@ -1,14 +1,18 @@
 package com.fragloop.mobile;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.Dialog;
 import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
@@ -96,6 +100,13 @@ public class MainActivity extends Activity
     private TextView[] codeDigits;
     private Button copyCode;
     private Button unpair;
+    private LinearLayout transferCard;
+    private TextView transferPercent;
+    private TextView transferName;
+    private TextView transferSize;
+    private View transferProgressFill;
+    private View transferProgressRest;
+    private boolean transferReceiverRegistered;
     private TextView filesSummary;
     private LinearLayout libraryTabs;
     private LinearLayout filesContainer;
@@ -117,6 +128,13 @@ public class MainActivity extends Activity
     private boolean awaitingInstallPermission;
     private int downloadPercent;
     private File pendingUpdateApk;
+
+    private final BroadcastReceiver transferReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            renderTransferUi();
+        }
+    };
 
     private final ExecutorService thumbPool = Executors.newFixedThreadPool(2);
     private final ExecutorService ioPool = Executors.newSingleThreadExecutor();
@@ -176,16 +194,36 @@ public class MainActivity extends Activity
     }
 
     @Override
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
     protected void onResume() {
         super.onResume();
         ensureService();
         prefs.registerOnSharedPreferenceChangeListener(this);
+        if (!transferReceiverRegistered) {
+            IntentFilter filter = new IntentFilter(
+                    ReceiverService.ACTION_TRANSFER_PROGRESS);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(transferReceiver, filter,
+                        Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(transferReceiver, filter);
+            }
+            transferReceiverRegistered = true;
+        }
         updateUi();
     }
 
     @Override
     protected void onPause() {
         prefs.unregisterOnSharedPreferenceChangeListener(this);
+        if (transferReceiverRegistered) {
+            try {
+                unregisterReceiver(transferReceiver);
+            } catch (IllegalArgumentException ignored) {
+                // already gone with the activity
+            }
+            transferReceiverRegistered = false;
+        }
         super.onPause();
     }
 
@@ -236,6 +274,7 @@ public class MainActivity extends Activity
 
     private void updateUi() {
         renderConnectionUi();
+        renderTransferUi();
         refreshFiles();
         renderUpdateUi();
     }
@@ -380,15 +419,43 @@ public class MainActivity extends Activity
         if (!downloadingUpdate) {
             return;
         }
-        int percent = Math.max(0, Math.min(100, downloadPercent));
+        setProgressWeights(updateProgressFill, updateProgressRest,
+                downloadPercent);
+    }
+
+    private void renderTransferUi() {
+        if (transferCard == null) {
+            return;
+        }
+        ReceiverService.Transfer transfer = ReceiverService.activeTransfer();
+        if (transfer == null) {
+            transferCard.setVisibility(View.GONE);
+            return;
+        }
+        int percent = transfer.percent();
+        transferPercent.setText(String.format(Locale.ROOT, "%d%%", percent));
+        transferName.setText(transfer.name);
+        String size = sizeText(transfer.total);
+        long done = Math.min(transfer.total, Math.max(0, transfer.done));
+        transferSize.setText(size.isEmpty() || done == 0
+                ? size : sizeText(done) + " of " + size);
+        transferCard.setContentDescription("Receiving " + transfer.name
+                + ", " + percent + "%");
+        setProgressWeights(transferProgressFill, transferProgressRest, percent);
+        transferCard.setVisibility(View.VISIBLE);
+    }
+
+    private static void setProgressWeights(View fill, View rest,
+                                           int percent) {
+        int clamped = Math.max(0, Math.min(100, percent));
         LinearLayout.LayoutParams fillLp =
-                (LinearLayout.LayoutParams) updateProgressFill.getLayoutParams();
-        fillLp.weight = percent;
-        updateProgressFill.setLayoutParams(fillLp);
+                (LinearLayout.LayoutParams) fill.getLayoutParams();
+        fillLp.weight = clamped;
+        fill.setLayoutParams(fillLp);
         LinearLayout.LayoutParams restLp =
-                (LinearLayout.LayoutParams) updateProgressRest.getLayoutParams();
-        restLp.weight = 100 - percent;
-        updateProgressRest.setLayoutParams(restLp);
+                (LinearLayout.LayoutParams) rest.getLayoutParams();
+        restLp.weight = 100 - clamped;
+        rest.setLayoutParams(restLp);
     }
 
     private void checkForUpdates(boolean userInitiated) {
@@ -967,6 +1034,59 @@ public class MainActivity extends Activity
         unpair.setOnClickListener(v -> confirmUnpair());
         statusRow.addView(unpair, new LinearLayout.LayoutParams(WRAP, WRAP));
         block.addView(statusRow, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        transferCard = new LinearLayout(this);
+        transferCard.setOrientation(LinearLayout.VERTICAL);
+        transferCard.setBackground(rounded(COL_SURFACE, 0, 12));
+        transferCard.setPadding(dp(16), dp(14), dp(16), dp(16));
+        LinearLayout.LayoutParams transferLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        transferLp.topMargin = dp(18);
+        transferCard.setLayoutParams(transferLp);
+        transferCard.setVisibility(View.GONE);
+
+        LinearLayout transferTop = new LinearLayout(this);
+        transferTop.setOrientation(LinearLayout.HORIZONTAL);
+        transferTop.setGravity(Gravity.CENTER_VERTICAL);
+        TextView transferEyebrow = text("RECEIVING FROM PC", 10.5f,
+                COL_ACCENT, mediumType());
+        transferEyebrow.setLetterSpacing(0.16f);
+        transferTop.addView(transferEyebrow,
+                new LinearLayout.LayoutParams(0, WRAP, 1f));
+        transferPercent = text("0%", 15f, COL_TEXT, mediumType());
+        transferTop.addView(transferPercent,
+                new LinearLayout.LayoutParams(WRAP, WRAP));
+        transferCard.addView(transferTop,
+                new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        transferName = text("", 14f, COL_TEXT, mediumType());
+        transferName.setMaxLines(1);
+        transferName.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        LinearLayout.LayoutParams transferNameLp =
+                new LinearLayout.LayoutParams(MATCH, WRAP);
+        transferNameLp.topMargin = dp(8);
+        transferCard.addView(transferName, transferNameLp);
+
+        transferSize = text("", 12.5f, COL_TEXT3);
+        LinearLayout.LayoutParams transferSizeLp =
+                new LinearLayout.LayoutParams(MATCH, WRAP);
+        transferSizeLp.topMargin = dp(2);
+        transferCard.addView(transferSize, transferSizeLp);
+
+        LinearLayout transferTrack = new LinearLayout(this);
+        transferTrack.setOrientation(LinearLayout.HORIZONTAL);
+        transferTrack.setBackground(rounded(COL_HAIRLINE, 0, 2));
+        transferProgressFill = new View(this);
+        transferProgressFill.setBackground(rounded(COL_ACCENT, 0, 2));
+        transferTrack.addView(transferProgressFill,
+                new LinearLayout.LayoutParams(0, MATCH, 0f));
+        transferProgressRest = new View(this);
+        transferTrack.addView(transferProgressRest,
+                new LinearLayout.LayoutParams(0, MATCH, 100f));
+        LinearLayout.LayoutParams transferTrackLp =
+                new LinearLayout.LayoutParams(MATCH, dp(4));
+        transferTrackLp.topMargin = dp(12);
+        transferCard.addView(transferTrack, transferTrackLp);
+        block.addView(transferCard);
 
         codeBlock = new LinearLayout(this);
         codeBlock.setOrientation(LinearLayout.VERTICAL);

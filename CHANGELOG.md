@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.0 - 2026-12-24
+
+- Transfer progress: sending clips to the phone now opens a separate
+  "Sending to phone" window with the phone name, current file (and "File x of
+  y" for batches), bytes sent of the total, a progress bar and a large `xyz%`
+  number. The percentage tracks the bytes actually written to the phone
+  connection and covers multi-file sends as one total; the window closes when
+  the transfer finishes and the usual sent / failed summary follows.
+- Fragloop Mobile 1.2.0 shows the same real progress on the phone: while an
+  upload is arriving, a "Receiving from PC" card appears under the connection
+  status with the filename, transferred size, a progress track and `xyz%`,
+  driven by the bytes the receiver writes to the Gallery. The foreground
+  notification also shows `Receiving <file> - xyz%` with a progress bar. The
+  card updates live, survives rotation, disappears on completion or error
+  (the library refreshes as before), and the app keeps its protocol, pairing,
+  single-copy storage and signing key (versionCode 8, Android 10+).
+- `mobile.py` upload accepts an optional progress callback; the protocol is
+  unchanged. Existing phones and PCs remain compatible.
+
 ## Mobile 1.1.0 - 2026-12-24
 
 - Redesigned Fragloop Mobile with a quiet dark UI: flat surfaces and

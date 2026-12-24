@@ -179,8 +179,22 @@ def test_upload(root):
         clip = root / "clip.mp4"
         payload = secrets.token_bytes(2 * mobile.CHUNK + 12345)
         clip.write_bytes(payload)
-        mobile.upload(saved, clip)
+        seen = []
+        mobile.upload(saved, clip,
+                      progress=lambda done, total: seen.append((done, total)))
         check(phone.received.get("clip.mp4") == payload, "clip bytes")
+        check(seen[0] == (0, len(payload)), f"progress start {seen[:2]}")
+        check(seen[-1] == (len(payload), len(payload)),
+              f"progress end {seen[-2:]}")
+        check(all(total == len(payload) for _, total in seen),
+              f"progress total {seen[:3]}")
+        check(all(a[0] <= b[0] for a, b in zip(seen, seen[1:])),
+              f"progress went backwards: {seen}")
+        percents = [done * 100 // len(payload) for done, _ in seen]
+        check(len(percents) >= 3 and percents[0] == 0 and percents[-1] == 100,
+              f"progress never reached 0..100: {percents}")
+        check(all(a < b for a, b in zip(percents, percents[1:])),
+              f"progress repeated a percent: {percents}")
         shot = root / "shot.png"
         shot.write_bytes(b"\x89PNG\r\n\x1a\nfake")
         mobile.upload(saved, shot)
@@ -229,10 +243,15 @@ def test_send_rediscovers_changed_port(root):
         clip.write_bytes(b"video-bytes")
         _store.clear()
         mobile.save_phone(stale)
-        merged = mobile.send(stale, clip)
+        seen = []
+        merged = mobile.send(
+            stale, clip,
+            progress=lambda done, total: seen.append((done, total)))
         check(merged["port"] == new_port, merged)
         check(mobile.load_phone()["port"] == new_port, "new address saved")
         check(phone.received.get("again.mp4") == b"video-bytes", "retry bytes")
+        check(seen and seen[-1] == (len(b"video-bytes"), len(b"video-bytes")),
+              f"retry progress {seen!r}")
     finally:
         phone.stop()
 

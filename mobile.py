@@ -226,8 +226,12 @@ def pair(host, port, code, pc_name, timeout=10):
     raise MobileError(_error_text(status, data))
 
 
-def upload(phone, path, timeout=60):
-    """Stream one clip or screenshot to the phone."""
+def upload(phone, path, timeout=60, progress=None):
+    """Stream one clip or screenshot to the phone.
+
+    `progress(done, total)` is called at 0%, on each whole-percent change
+    while sending, and once at 100%.
+    """
     path = Path(path)
     ext = path.suffix.lower()
     if ext not in MEDIA_EXTENSIONS:
@@ -251,11 +255,24 @@ def upload(phone, path, timeout=60):
             conn.putheader("Content-Length", str(size))
             conn.putheader("Connection", "close")
             conn.endheaders()
+            sent = 0
+            last_percent = -1
+            if progress:
+                progress(0, size)
+                last_percent = 0
             while True:
                 chunk = fh.read(CHUNK)
                 if not chunk:
                     break
                 conn.send(chunk)
+                sent += len(chunk)
+                if progress and size > 0:
+                    percent = min(100, sent * 100 // size)
+                    if percent != last_percent:
+                        last_percent = percent
+                        progress(sent, size)
+            if progress and last_percent != 100:
+                progress(size, size)
             resp = conn.getresponse()
             status, data = resp.status, resp.read(65536)
         except (OSError, http.client.HTTPException) as e:
@@ -274,10 +291,10 @@ def upload(phone, path, timeout=60):
         raise MobileError(_error_text(status, data))
 
 
-def send(phone, path):
+def send(phone, path, progress=None):
     """Upload with one rediscovery retry if the phone's address changed."""
     try:
-        upload(phone, path)
+        upload(phone, path, progress=progress)
         return phone
     except OfflineError as first:
         fresh = find(phone["id"])
@@ -286,7 +303,7 @@ def send(phone, path):
             raise first
         merged = dict(phone, host=fresh["host"], port=fresh["port"])
         save_phone(merged)
-        upload(merged, path)
+        upload(merged, path, progress=progress)
         return merged
 
 

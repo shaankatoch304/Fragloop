@@ -33,7 +33,8 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox,
                                QFrame, QGraphicsOpacityEffect, QHBoxLayout,
                                QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox,
-                               QPushButton, QScrollArea, QSizePolicy, QSlider,
+                               QProgressBar, QPushButton, QScrollArea,
+                               QSizePolicy, QSlider,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 APP_DIR = (Path(sys.executable).resolve().parent
@@ -52,7 +53,7 @@ BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 THUMB_W, THUMB_H = 148, 84
 STRIP_FRAMES = 12
 STRIP_WIDTH = 260
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
@@ -329,6 +330,23 @@ QLineEdit#pairInput {
 QLineEdit#pairInput:focus { border-color: #6f7789; }
 QLabel#pairError {
     color: #ff8a95; font-family: "Segoe UI"; font-size: 11px;
+}
+QDialog#transferDialog { background: #0e1117; }
+QLabel#transferFile {
+    color: #c3cad8; font-family: "Segoe UI"; font-size: 12px;
+}
+QLabel#transferPercent {
+    color: #eef1f6; font-family: "Segoe UI"; font-size: 28px;
+    font-weight: 600;
+}
+QLabel#transferMeta {
+    color: #6f7789; font-family: "Segoe UI"; font-size: 11px;
+}
+QProgressBar#transferBar {
+    background: #1b202a; border: none; border-radius: 3px;
+}
+QProgressBar#transferBar::chunk {
+    background: #2f80ed; border-radius: 3px;
 }
 """
 
@@ -3455,6 +3473,66 @@ class PairPhoneDialog(QDialog):
         self._sync()
 
 
+class TransferProgressDialog(QDialog):
+    """Separate window that shows how far a phone transfer has got."""
+
+    def __init__(self, studio, phone_name, count):
+        super().__init__(studio)
+        self._count = max(1, count)
+        self.setObjectName("transferDialog")
+        self.setWindowTitle("Sending to phone")
+        self.setWindowIcon(app_icon())
+        self.setWindowModality(Qt.WindowModal)
+        self.setFixedSize(420, 210)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 22)
+        lay.setSpacing(8)
+
+        title = QLabel(f"Sending to {phone_name or 'phone'}")
+        title.setObjectName("pageTitle")
+        lay.addWidget(title)
+
+        self.file = QLabel("Preparing…")
+        self.file.setObjectName("transferFile")
+        self.file.setWordWrap(True)
+        lay.addWidget(self.file)
+        lay.addSpacing(4)
+
+        self.percent = QLabel("0%")
+        self.percent.setObjectName("transferPercent")
+        lay.addWidget(self.percent)
+
+        self.bar = QProgressBar()
+        self.bar.setObjectName("transferBar")
+        self.bar.setAccessibleName("Transfer progress")
+        self.bar.setRange(0, 100)
+        self.bar.setValue(0)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(6)
+        lay.addWidget(self.bar)
+
+        self.meta = QLabel("")
+        self.meta.setObjectName("transferMeta")
+        lay.addWidget(self.meta)
+        lay.addStretch(1)
+
+    def update_progress(self, info):
+        percent = max(0, min(100, int(info.get("percent", 0))))
+        self.bar.setValue(percent)
+        self.percent.setText(f"{percent}%")
+        self.file.setText(str(info.get("name") or ""))
+        parts = []
+        count = int(info.get("count", self._count))
+        index = int(info.get("index", 1))
+        if count > 1:
+            parts.append(f"File {index} of {count}")
+        total = int(info.get("total", 0))
+        if total > 0:
+            done = max(0, min(total, int(info.get("done", 0))))
+            parts.append(f"{size_text(done)} of {size_text(total)}")
+        self.meta.setText("  ·  ".join(parts))
+
+
 class ClipRow(QWidget):
     open_failed = Signal(str)
 
@@ -3880,6 +3958,7 @@ class ClipRow(QWidget):
 class Studio(QMainWindow):
     trim_done = Signal(str, list, int)
     mobile_done = Signal(object)
+    mobile_progress = Signal(object)
     _last_windowed = None
     _edge_cursor = None
     _resize_grab = None
@@ -3899,6 +3978,8 @@ class Studio(QMainWindow):
         self.setMinimumSize(760, 520)
         self.trim_done.connect(self.trim_result)
         self.mobile_done.connect(self._mobile_done)
+        self.mobile_progress.connect(self._mobile_progress)
+        self.transfer_dialog = None
         self.settings = QSettings("Fragloop", "Studio")
         self._last_windowed = None
         self._edge_cursor = None
@@ -4401,6 +4482,8 @@ class Studio(QMainWindow):
         self.send_to_phone(paths)
 
     def send_to_phone(self, paths):
+        if self.transfer_dialog is not None:
+            return  # one manual transfer at a time
         if isinstance(paths, (str, Path)):
             paths = [paths]
         paths = [Path(p) for p in paths
@@ -4414,24 +4497,70 @@ class Studio(QMainWindow):
             phone = mobile.load_phone()
             if phone is None:
                 return
+        self._open_transfer_dialog(phone, len(paths))
         threading.Thread(target=self._send_worker, args=(phone, paths),
                          daemon=True).start()
+
+    def _open_transfer_dialog(self, phone, count):
+        self._close_transfer_progress()
+        dialog = TransferProgressDialog(self, phone.get("name") or "phone",
+                                        count)
+        self.transfer_dialog = dialog
+        dialog.show()
+
+    def _mobile_progress(self, info):
+        if self.transfer_dialog is not None:
+            self.transfer_dialog.update_progress(info)
+
+    def _close_transfer_progress(self):
+        dialog = self.transfer_dialog
+        self.transfer_dialog = None
+        if dialog is not None:
+            dialog.close()
+            dialog.deleteLater()
 
     def _send_worker(self, phone, paths):
         sent = 0
         errors = []
         auth = False
         name = phone.get("name") or "phone"
+        sizes = []
         for path in paths:
             try:
-                phone = mobile.send(phone, path)
+                sizes.append(max(0, path.stat().st_size))
+            except OSError:
+                sizes.append(0)
+        total_bytes = sum(sizes)
+        done_before = 0
+        progress_signal = getattr(self, "mobile_progress", None)
+        for index, path in enumerate(paths):
+            def report(done, _total, base=done_before, index=index,
+                       path=path):
+                if progress_signal is None:
+                    return
+                done = max(0, done)
+                cap = sizes[index]
+                overall = base + (min(done, cap) if cap else done)
+                percent = (int(overall * 100 / total_bytes)
+                           if total_bytes > 0 else 0)
+                try:
+                    progress_signal.emit({
+                        "percent": percent, "done": overall,
+                        "total": total_bytes, "name": path.name,
+                        "index": index + 1, "count": len(paths)})
+                except RuntimeError:
+                    pass  # the window is closing
+            try:
+                phone = mobile.send(phone, path, progress=report)
                 sent += 1
             except mobile.AuthError as e:
                 errors.append(f"{path.name}: {e}")
                 auth = True
+                done_before += sizes[index]
                 break
             except mobile.MobileError as e:
                 errors.append(f"{path.name}: {e}")
+            done_before += sizes[index]
         result = {"sent": sent, "total": len(paths), "errors": errors,
                   "auth": auth, "name": name}
         try:
@@ -4441,6 +4570,7 @@ class Studio(QMainWindow):
             pass  # the window is closing
 
     def _mobile_done(self, result):
+        self._close_transfer_progress()
         if result["auth"]:
             self.set_mobile_phone(None)
         sent, total = result["sent"], result["total"]

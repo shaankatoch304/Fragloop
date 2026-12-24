@@ -79,9 +79,11 @@ cleanup.
   choose Delete selected to move them to the Recycle Bin together. A failed
   item stays selected with a warning so you can retry.
 - **Send to phone** — pair the Fragloop Mobile app on Android once, then
-  right-click any clip or select several and click Send to phone. With
-  auto-send on, every new recording, replay and screenshot goes to your phone's
-  gallery over the local Wi-Fi, with no cloud and no account. See
+  right-click any clip or select several and click Send to phone. A separate
+  progress window shows the file, size and percentage while it uploads, and the
+  phone app shows its own receiving percentage. With auto-send on, every new
+  recording, replay and screenshot goes to your phone's gallery over the local
+  Wi-Fi, with no cloud and no account. See
   [Phone export](#phone-export-fragloop-mobile).
 - **Filmora-style trimming and splitting** - right-click a clip and choose Trim
   for a dark filmstrip timeline that mirrors Filmora: a flat timecode ruler, a
@@ -115,7 +117,7 @@ Fragloop Studio can send clips and screenshots straight to an Android phone
 on the same Wi-Fi. Transfers use UDP discovery (port 47825) and HTTP upload
 (port 47826) on your local network only; nothing is uploaded to the cloud.
 
-1. On the phone, install `Fragloop-Mobile-1.1.0.apk` from the releases page
+1. On the phone, install `Fragloop-Mobile-1.2.0.apk` from the releases page
    (allow "Install unknown apps" once) and open it. While unpaired it shows
    "Waiting for pairing", a 6-digit code in six tiles with a Copy button and
    three short setup steps; once paired it shows "Paired with <PC>" and an
@@ -123,8 +125,11 @@ on the same Wi-Fi. Transfers use UDP discovery (port 47825) and HTTP upload
 2. On the PC, open Fragloop Studio → Settings → Mobile → **Pair phone…**.
    Pick the phone in the list (or type its address) and enter the code.
 3. Right-click a clip → **Send to phone**, or tick several clips and click
-   **Send to phone (N)** in the toolbar. Videos land in `Movies/Fragloop`,
-   screenshots in `Pictures/Fragloop`. The "From your PC" library summarises
+   **Send to phone (N)** in the toolbar. A separate progress window shows the
+   current file, bytes sent and percentage, and the phone shows a "Receiving
+   from PC" card with the same 0-100% progress while it writes the file.
+   Videos land in `Movies/Fragloop`, screenshots in `Pictures/Fragloop`.
+   The "From your PC" library summarises
    the list (clips, videos, screenshots and total size) and filters with the
    All / Videos / Screenshots tabs. Every received file is a flat row with a
    thumbnail, name, type, size and time (nothing is stored twice). Tap a

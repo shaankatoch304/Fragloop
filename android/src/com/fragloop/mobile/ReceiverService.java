@@ -44,6 +44,8 @@ import java.util.Map;
  */
 public class ReceiverService extends Service {
     public static final String ACTION_UNPAIR = "com.fragloop.mobile.UNPAIR";
+    public static final String ACTION_TRANSFER_PROGRESS =
+            "com.fragloop.mobile.TRANSFER_PROGRESS";
     public static final String PREFS = "fragloop";
     public static final String KEY_CODE = "pair_code";
     public static final String KEY_TOKEN = "token";
@@ -58,6 +60,8 @@ public class ReceiverService extends Service {
     private static final String CHANNEL_ID = "fragloop";
     private static final int NOTIFICATION_ID = 1;
     private static final long MAX_UPLOAD = 16L * 1024 * 1024 * 1024; // 16 GB
+
+    private static volatile Transfer activeTransfer;
 
     private final SecureRandom random = new SecureRandom();
     private volatile boolean running = true;
@@ -112,6 +116,7 @@ public class ReceiverService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        activeTransfer = null;
         closeQuietly(serverSocket);
         closeQuietly(udpSocket);
         super.onDestroy();
@@ -375,6 +380,7 @@ public class ReceiverService extends Service {
                 image ? "Pictures/Fragloop" : "Movies/Fragloop");
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri item = null;
+        Transfer transfer = new Transfer(name, length);
         try {
             item = resolver.insert(collection, values);
             if (item == null) {
@@ -382,10 +388,13 @@ public class ReceiverService extends Service {
                 respond(out, 507, error("Could not save on the phone"));
                 return;
             }
+            publishTransfer(transfer, 0);
             try (OutputStream file = new BufferedOutputStream(
                     resolver.openOutputStream(item), 65536)) {
                 byte[] buffer = new byte[65536];
                 long left = length;
+                long doneBytes = 0;
+                int lastPercent = 0;
                 while (left > 0) {
                     int read = in.read(buffer, 0,
                             (int) Math.min(buffer.length, left));
@@ -394,6 +403,16 @@ public class ReceiverService extends Service {
                     }
                     file.write(buffer, 0, read);
                     left -= read;
+                    doneBytes += read;
+                    int percent = (int) Math.min(100,
+                            doneBytes * 100 / length);
+                    if (percent != lastPercent) {
+                        lastPercent = percent;
+                        publishTransfer(transfer, doneBytes);
+                    }
+                }
+                if (lastPercent < 100) {
+                    publishTransfer(transfer, length);
                 }
             }
             ContentValues done = new ContentValues();
@@ -427,7 +446,54 @@ public class ReceiverService extends Service {
             } catch (IOException ignored) {
                 // client already gone
             }
+        } finally {
+            clearTransfer(transfer);
         }
+    }
+
+    // ---- transfer progress ----
+
+    static final class Transfer {
+        final String name;
+        final long total;
+        volatile long done;
+
+        Transfer(String name, long total) {
+            this.name = name;
+            this.total = total;
+        }
+
+        int percent() {
+            if (total <= 0) {
+                return 0;
+            }
+            return (int) Math.max(0, Math.min(100, done * 100 / total));
+        }
+    }
+
+    static Transfer activeTransfer() {
+        return activeTransfer;
+    }
+
+    private void publishTransfer(Transfer transfer, long done) {
+        transfer.done = Math.max(0, Math.min(transfer.total, done));
+        activeTransfer = transfer;
+        sendProgressBroadcast();
+        updateNotification();
+    }
+
+    private void clearTransfer(Transfer transfer) {
+        if (activeTransfer != transfer) {
+            return;
+        }
+        activeTransfer = null;
+        sendProgressBroadcast();
+        updateNotification();
+    }
+
+    private void sendProgressBroadcast() {
+        sendBroadcast(new Intent(ACTION_TRANSFER_PROGRESS)
+                .setPackage(getPackageName()));
     }
 
     // ---- helpers ----
@@ -633,20 +699,28 @@ public class ReceiverService extends Service {
 
     private Notification buildNotification() {
         String peer = prefs.getString(KEY_PEER, "");
-        String text = (peer != null && !peer.isEmpty())
-                ? "Paired with " + peer + " - ready to receive"
-                : "Waiting for pairing - code "
-                        + prefs.getString(KEY_CODE, "");
         Intent open = new Intent(this, MainActivity.class);
         PendingIntent pending = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this, CHANNEL_ID)
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setContentTitle("Fragloop Mobile")
-                .setContentText(text)
                 .setContentIntent(pending)
-                .setOngoing(true)
-                .build();
+                .setOngoing(true);
+        Transfer transfer = activeTransfer;
+        if (transfer != null) {
+            int percent = transfer.percent();
+            builder.setContentText("Receiving " + transfer.name + " - "
+                            + percent + "%")
+                    .setProgress(100, percent, false);
+        } else {
+            String text = (peer != null && !peer.isEmpty())
+                    ? "Paired with " + peer + " - ready to receive"
+                    : "Waiting for pairing - code "
+                            + prefs.getString(KEY_CODE, "");
+            builder.setContentText(text);
+        }
+        return builder.build();
     }
 
     private void updateNotification() {

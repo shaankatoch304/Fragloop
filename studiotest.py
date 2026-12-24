@@ -6787,12 +6787,17 @@ def test_send_worker_reports_results(root):
     phone = {"id": "p1", "name": "Pixel 8", "host": "127.0.0.1", "port": 1,
              "token": "a" * 64}
     results = []
-    fake = SimpleNamespace(mobile_done=SimpleNamespace(emit=results.append))
+    progress = []
+    fake = SimpleNamespace(mobile_done=SimpleNamespace(emit=results.append),
+                           mobile_progress=SimpleNamespace(emit=progress.append))
     calls = []
     original = studio.mobile.send
 
-    def ok(target, path):
+    def ok(target, path, progress=None):
         calls.append(path)
+        if progress:
+            progress(0, 1)
+            progress(1, 1)
         return target
 
     studio.mobile.send = ok
@@ -6802,8 +6807,16 @@ def test_send_worker_reports_results(root):
         check(results[-1]["sent"] == 2 and not results[-1]["errors"],
               f"success result {results[-1]!r}")
         check(results[-1]["name"] == "Pixel 8", results[-1])
+        percents = [info["percent"] for info in progress]
+        check(percents == [0, 50, 50, 100], f"progress percents {percents!r}")
+        check(progress[1]["name"] == "one.mp4"
+              and progress[1]["index"] == 1 and progress[1]["count"] == 2,
+              progress[1])
+        check(progress[-1]["name"] == "two.mp4"
+              and progress[-1]["done"] == 2 and progress[-1]["total"] == 2,
+              progress[-1])
 
-        def fail(target, path):
+        def fail(target, path, progress=None):
             raise studio.mobile.AuthError("Pair it again.")
 
         studio.mobile.send = fail
@@ -6814,6 +6827,54 @@ def test_send_worker_reports_results(root):
               results[-1])
     finally:
         studio.mobile.send = original
+
+
+def test_transfer_progress_dialog(root):
+    host = QWidget()
+    dialog = studio.TransferProgressDialog(host, "Pixel 8", 2)
+    dialog.show()
+    app.processEvents()
+    check(dialog.isWindow() and dialog is not host,
+          "progress must be its own window")
+    check(dialog.isVisible(), "progress window did not show")
+    check("Pixel 8" in dialog.windowTitle() or any(
+        "Pixel 8" in label.text() for label in dialog.findChildren(QLabel)),
+        "phone name missing")
+    percent = dialog.findChild(QLabel, "transferPercent")
+    name = dialog.findChild(QLabel, "transferFile")
+    meta = dialog.findChild(QLabel, "transferMeta")
+    bar = dialog.findChild(studio.QProgressBar, "transferBar")
+    check(percent is not None and name is not None and meta is not None
+          and bar is not None, "progress widgets missing")
+    dialog.update_progress({"percent": 37, "done": 37 * 2**20,
+                            "total": 100 * 2**20, "name": "clip.mp4",
+                            "index": 1, "count": 2})
+    check(percent.text() == "37%" and bar.value() == 37,
+          f"percent {percent.text()!r} / bar {bar.value()}")
+    check(name.text() == "clip.mp4", name.text())
+    check("File 1 of 2" in meta.text() and "37 MB of 100 MB" in meta.text(),
+          meta.text())
+    dialog.update_progress({"percent": 150, "done": 100, "total": 100,
+                            "name": "b.mp4", "index": 2, "count": 2})
+    check(percent.text() == "100%" and bar.value() == 100,
+          f"clamp high {percent.text()!r}")
+    dialog.update_progress({"percent": -4, "done": 0, "total": 100,
+                            "name": "b.mp4", "index": 2, "count": 2})
+    check(percent.text() == "0%" and bar.value() == 0,
+          f"clamp low {percent.text()!r}")
+
+    # Studio forwards worker progress to the window and closes it when done.
+    owner = SimpleNamespace(transfer_dialog=dialog)
+    studio.Studio._mobile_progress(owner, {"percent": 100, "done": 1,
+                                           "total": 1, "name": "clip.mp4",
+                                           "index": 2, "count": 2})
+    check(percent.text() == "100%" and bar.value() == 100,
+          f"studio forward {percent.text()!r}")
+    studio.Studio._close_transfer_progress(owner)
+    check(owner.transfer_dialog is None, "dialog not cleared")
+    app.processEvents()
+    host.deleteLater()
+    app.processEvents()
 
 
 def test_preferences_mobile_page(root):
@@ -7060,6 +7121,7 @@ def main():
              test_corrupt_thumbnail_output_not_cached,
              test_send_to_phone_menu_and_bulk_button,
              test_send_worker_reports_results,
+             test_transfer_progress_dialog,
              test_preferences_mobile_page,
              test_auto_send_hands_clip_to_mobile]
     with tempfile.TemporaryDirectory() as temp:
