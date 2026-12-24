@@ -115,26 +115,27 @@ Fragloop Studio can send clips and screenshots straight to an Android phone
 on the same Wi-Fi. Transfers use UDP discovery (port 47825) and HTTP upload
 (port 47826) on your local network only; nothing is uploaded to the cloud.
 
-1. On the phone, install `Fragloop-Mobile-1.0.5.apk` from the releases page
+1. On the phone, install `Fragloop-Mobile-1.1.0.apk` from the releases page
    (allow "Install unknown apps" once) and open it. While unpaired it shows
-   a 6-digit pairing code in six tiles with a Copy button; once paired the
-   same card shows the connected PC, a PAIRED badge and an Unpair button.
+   "Waiting for pairing", a 6-digit code in six tiles with a Copy button and
+   three short setup steps; once paired it shows "Paired with <PC>" and an
+   Unpair action.
 2. On the PC, open Fragloop Studio → Settings → Mobile → **Pair phone…**.
    Pick the phone in the list (or type its address) and enter the code.
 3. Right-click a clip → **Send to phone**, or tick several clips and click
    **Send to phone (N)** in the toolbar. Videos land in `Movies/Fragloop`,
-   screenshots in `Pictures/Fragloop`. The home screen summarises your
-   library (Clips, Videos, Screenshots), shows the total size and lets you
-   filter the list by type. Every received file has a thumbnail, size, time
-   and Gallery folder (nothing is stored twice). Tap a file to open it, or
-   hold it (or tap its ⋮ button) for the action sheet: Open in Gallery,
-   Share to WhatsApp, Instagram and other apps through Android's share
+   screenshots in `Pictures/Fragloop`. The "From your PC" library summarises
+   the list (clips, videos, screenshots and total size) and filters with the
+   All / Videos / Screenshots tabs. Every received file is a flat row with a
+   thumbnail, name, type, size and time (nothing is stored twice). Tap a
+   file to open it, or hold it (or tap its ⋮ button) for the action sheet:
+   Open, Share to WhatsApp, Instagram and other apps through Android's share
    sheet, or Delete from the phone and Gallery after a confirmation. The
-   **Update now** button checks the latest GitHub release for a newer
-   `Fragloop-Mobile-*.apk` asset, downloads it over HTTPS and hands it to
-   Android's installer (allow "Install unknown apps" for Fragloop Mobile
-   once; sideloaded builds keep the same signing key so updates keep pairing
-   and settings).
+   **App updates** row checks the latest GitHub release for a newer
+   `Fragloop-Mobile-*.apk` asset, downloads it over HTTPS with progress and
+   hands it to Android's installer (allow "Install unknown apps" for
+   Fragloop Mobile once; sideloaded builds keep the same signing key so
+   updates keep pairing and settings).
 4. For hands-off sending, tick *Send new recordings, replays and screenshots
    to my phone*. The recorder engine sends each new file in the background;
    if the phone is off or away from Wi-Fi the file stays on the PC.
@@ -142,8 +143,8 @@ on the same Wi-Fi. Transfers use UDP discovery (port 47825) and HTTP upload
 If the phone is not found, check that both devices are on the same Wi-Fi
 network (guest networks often block device-to-device traffic) and allow
 Fragloop Mobile through Windows Firewall if prompted. Only one phone can be
-paired at a time; use **Forget phone** in Preferences or **Unpair phone** in
-the app to change devices.
+paired at a time; use **Forget phone** in Preferences or **Unpair** in the
+app to change devices.
 
 ## Requirements
 

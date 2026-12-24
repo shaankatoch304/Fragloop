@@ -493,7 +493,7 @@ public class ReceiverService extends Service {
         if (b == -1 && buffer.size() == 0) {
             return null;
         }
-        String line = buffer.toString(StandardCharsets.UTF_8);
+        String line = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
         if (line.endsWith("\r")) {
             line = line.substring(0, line.length() - 1);
         }

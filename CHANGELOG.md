@@ -1,5 +1,32 @@
 # Changelog
 
+## Mobile 1.1.0 - 2026-12-24
+
+- Redesigned Fragloop Mobile with a quiet dark UI: flat surfaces and
+  hairlines instead of cards, clear type hierarchy (brand + MOBILE header,
+  status line with dot, "From your PC" library, underlined All / Videos /
+  Screenshots tabs), flat file rows with thumbnail, title and meta, and a
+  privacy footer. An empty library hides the summary and tabs.
+- Pairing shows "Waiting for pairing", the 6-digit code in six tiles with
+  Copy and a 3-step setup list; paired shows "Paired with <PC>" and a quiet
+  Unpair action. Unpair and Delete use new confirmation dialogs (Delete is
+  type-specific). The action sheet is top-rounded with a grabber, file
+  header, monochrome icon rows (Open / Share / Delete) and centered Cancel.
+  New launcher and action icons match the red ring brand mark.
+- App updates is one quiet row: action hidden when up to date, tap to
+  re-check, "Version x is available" / "Update" / "Retry" states, action
+  hidden while checking or downloading (with progress track), and a
+  downloaded APK is reused if install permission was denied.
+- Robustness: handles configuration changes and keeps the library filter
+  and pending-install state across recreation; preference updates redraw
+  only the affected section; file rows expose a "More options"
+  accessibility action and tabs use button semantics with selected state;
+  footer paths no longer wrap mid-folder.
+- Same protocol, single-copy Gallery storage, in-app updater and signing
+  key as 1.0.5, so it upgrades in place. Built as
+  `Fragloop-Mobile-1.1.0.apk` (versionCode 7). The Windows app is unchanged
+  at 1.0.0.
+
 ## Mobile 1.0.5 - 2026-12-24
 
 - Fixed the Android 11+ launch crash in 1.0.4 (`PhoneWindow.getInsetsController()`
