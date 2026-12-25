@@ -1,5 +1,16 @@
 # Changelog
 
+## Mobile 1.3.0 - 2026-12-25
+
+- Rebuilt the Fragloop Mobile UI around warm charcoal surfaces, cream ink and
+  the brand coral accent, replacing the divider-heavy dark list with a
+  connection card, a two-column clip grid, a segmented All / Videos /
+  Screenshots control and quieter bottom-sheet and confirmation dialogs.
+- Pairing now shows one short instruction, a grouped 6-digit code and a filled
+  Copy code button; transfer progress lives inside the connection card.
+- Same pairing, transfer protocol, Gallery storage and signing key as 1.2.0
+  (versionCode 9), so sideloaded updates keep clips and settings.
+
 ## 1.1.0 - 2026-12-24
 
 - Transfer progress: sending clips to the phone now opens a separate

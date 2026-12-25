@@ -70,19 +70,19 @@ public class MainActivity extends Activity
     private static final int MATCH = LinearLayout.LayoutParams.MATCH_PARENT;
     private static final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT;
 
-    // Palette: one near-black surface, hairlines, one muted cobalt accent.
-    private static final int COL_BG = 0xFF0B0D10;
-    private static final int COL_SURFACE = 0xFF14171C;
-    private static final int COL_RAISED = 0xFF16191F;
-    private static final int COL_HAIRLINE = 0xFF1E232B;
-    private static final int COL_HAIRLINE_STRONG = 0xFF2A2F38;
-    private static final int COL_TEXT = 0xFFF2F3F5;
-    private static final int COL_TEXT2 = 0xFFA3A9B3;
-    private static final int COL_TEXT3 = 0xFF7A828F;
-    private static final int COL_ACCENT = 0xFF6F9BE6;
-    private static final int COL_OK = 0xFF4FB477;
-    private static final int COL_WARN = 0xFFD9A54A;
-    private static final int COL_DANGER = 0xFFE5645B;
+    // Warm charcoal surfaces, cream ink, one brand coral accent.
+    private static final int COL_BG = 0xFF101114;
+    private static final int COL_SURFACE = 0xFF1A1C20;
+    private static final int COL_SURFACE_2 = 0xFF23262C;
+    private static final int COL_STROKE = 0xFF2B2F36;
+    private static final int COL_TEXT = 0xFFF5F4F1;
+    private static final int COL_INK = 0xFF101114;
+    private static final int COL_TEXT2 = 0xFFB5B6B8;
+    private static final int COL_TEXT3 = 0xFF80838A;
+    private static final int COL_ACCENT = 0xFFF2555A;
+    private static final int COL_ACCENT_DIM = 0x24F2555A;
+    private static final int COL_OK = 0xFF5DBB83;
+    private static final int COL_WARN = 0xFFD5A152;
     private static final int RIPPLE = 0x1FFFFFFF;
 
     private static final String STATE_FILTER = "file_filter";
@@ -90,7 +90,7 @@ public class MainActivity extends Activity
     private static final int REQUEST_INSTALL_PERMISSION = 501;
 
     private SharedPreferences prefs;
-    private String appVersion = "1.1.0";
+    private String appVersion = "1.3.0";
     private View statusRing;
     private View statusDot;
     private TextView statusTitle;
@@ -112,7 +112,6 @@ public class MainActivity extends Activity
     private LinearLayout filesContainer;
     private FrameLayout[] filterTabs;
     private TextView[] filterLabels;
-    private View[] filterUnderlines;
     private int fileFilter = 0;
     private LinearLayout updateRow;
     private TextView updateSubtitle;
@@ -287,15 +286,16 @@ public class MainActivity extends Activity
             statusTitle.setText("Paired with " + (peer == null || peer.isEmpty()
                     ? "your PC" : peer));
             statusSubtitle.setText("Listening on Wi-Fi for new clips");
-            statusRing.setBackground(oval(0x2E4FB477));
+            statusRing.setBackground(oval(0x265DBB83));
             statusDot.setBackground(oval(COL_OK));
             codeBlock.setVisibility(View.GONE);
             unpair.setVisibility(View.VISIBLE);
         } else {
             statusTitle.setText("Waiting for pairing");
+            statusTitle.setTextColor(COL_TEXT);
             statusSubtitle.setText(
-                    "Enter this code in Fragloop Studio on your PC.");
-            statusRing.setBackground(oval(0x2ED9A54A));
+                    "Enter this code in Fragloop Studio → Settings → Mobile.");
+            statusRing.setBackground(oval(0x26D5A152));
             statusDot.setBackground(oval(COL_WARN));
             String code = prefs.getString(ReceiverService.KEY_CODE, "");
             if (code == null) {
@@ -368,14 +368,14 @@ public class MainActivity extends Activity
             status = version + " · Checking…";
         } else if (downloadingUpdate) {
             status = "Downloading update · " + downloadPercent + "%";
-            color = COL_ACCENT;
+            color = COL_TEXT;
         } else if (awaitingInstallPermission) {
             status = "Allow installs to finish";
             color = COL_WARN;
             action = "Open settings";
         } else if (newer) {
             status = "Version " + latestRelease.version + " is available";
-            color = COL_ACCENT;
+            color = COL_TEXT;
             action = "Update";
         } else if (updateCheckFailed) {
             status = version + " · Couldn't check";
@@ -391,7 +391,6 @@ public class MainActivity extends Activity
         } else {
             updateAction.setVisibility(View.VISIBLE);
             updateAction.setText(action);
-            updateAction.setTextColor(COL_ACCENT);
             if (newer && !checkingUpdates && !downloadingUpdate
                     && !awaitingInstallPermission) {
                 updateAction.setContentDescription(
@@ -708,11 +707,37 @@ public class MainActivity extends Activity
             filesContainer.addView(buildEmptyState(libraryEmpty));
             return;
         }
-        for (int i = 0; i < shown.size(); i++) {
+        int widthPx = getResources().getDisplayMetrics().widthPixels;
+        int cardWidthPx = (widthPx - dp(40) - dp(12)) / 2;
+        int thumbHeightPx = Math.max(dp(96),
+                Math.round(cardWidthPx * 0.72f));
+        for (int i = 0; i < shown.size(); i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setWeightSum(2f);
+            LinearLayout.LayoutParams rowLp =
+                    new LinearLayout.LayoutParams(MATCH, WRAP);
             if (i > 0) {
-                filesContainer.addView(insetDivider(70));
+                rowLp.topMargin = dp(12);
             }
-            filesContainer.addView(buildFileRow(shown.get(i)));
+            row.setLayoutParams(rowLp);
+            row.addView(buildFileCard(shown.get(i), thumbHeightPx),
+                    new LinearLayout.LayoutParams(0, WRAP, 1f));
+            if (i + 1 < shown.size()) {
+                LinearLayout spacer = new LinearLayout(this);
+                row.addView(spacer,
+                        new LinearLayout.LayoutParams(dp(12), MATCH));
+                row.addView(buildFileCard(shown.get(i + 1), thumbHeightPx),
+                        new LinearLayout.LayoutParams(0, WRAP, 1f));
+            } else {
+                LinearLayout spacer = new LinearLayout(this);
+                row.addView(spacer,
+                        new LinearLayout.LayoutParams(dp(12), MATCH));
+                View filler = new View(this);
+                row.addView(filler,
+                        new LinearLayout.LayoutParams(0, MATCH, 1f));
+            }
+            filesContainer.addView(row);
         }
     }
 
@@ -723,9 +748,9 @@ public class MainActivity extends Activity
         for (int i = 0; i < filterTabs.length; i++) {
             boolean selected = i == fileFilter;
             filterTabs[i].setSelected(selected);
+            filterTabs[i].setBackground(selected
+                    ? rounded(COL_SURFACE_2, 0, 9) : null);
             filterLabels[i].setTextColor(selected ? COL_TEXT : COL_TEXT3);
-            filterUnderlines[i].setBackgroundColor(
-                    selected ? COL_ACCENT : 0x00000000);
         }
     }
 
@@ -733,35 +758,30 @@ public class MainActivity extends Activity
         String title;
         String body;
         int iconRes;
-        int tint;
         if (libraryEmpty) {
             title = "No clips yet";
-            body = "Send clips or screenshots from Fragloop Studio on your "
-                    + "PC. They'll show up here and in your Gallery.";
+            body = "Clips sent from your PC appear here and in your Gallery.";
             iconRes = R.drawable.ic_inbox;
-            tint = COL_ACCENT;
         } else if (fileFilter == 1) {
             title = "No videos yet";
-            body = "Send a recording or replay from Fragloop Studio and it "
-                    + "will show up here.";
+            body = "Videos sent from your PC will show up here.";
             iconRes = R.drawable.ic_videocam;
-            tint = COL_TEXT3;
         } else {
             title = "No screenshots yet";
-            body = "Send a screenshot from Fragloop Studio and it will show "
-                    + "up here.";
+            body = "Screenshots sent from your PC will show up here.";
             iconRes = R.drawable.ic_image;
-            tint = COL_TEXT3;
         }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(dp(16), dp(44), dp(16), dp(36));
-        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        box.setLayoutParams(boxLp);
+        box.setPadding(dp(16), dp(48), dp(16), dp(32));
 
-        ImageView icon = iconView(iconRes, tint);
-        box.addView(icon, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        FrameLayout badge = new FrameLayout(this);
+        badge.setBackground(rounded(COL_SURFACE_2, 0, 20));
+        ImageView icon = iconView(iconRes, COL_TEXT2);
+        badge.addView(icon, new FrameLayout.LayoutParams(dp(22), dp(22),
+                Gravity.CENTER));
+        box.addView(badge, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         TextView titleView = text(title, 16f, COL_TEXT, mediumType());
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(WRAP, WRAP);
@@ -771,9 +791,9 @@ public class MainActivity extends Activity
         TextView bodyView = text(body, 13f, COL_TEXT3);
         bodyView.setGravity(Gravity.CENTER);
         bodyView.setLineSpacing(dp(3), 1f);
-        bodyView.setMaxWidth(dp(300));
+        bodyView.setMaxWidth(dp(260));
         LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        bodyLp.topMargin = dp(6);
+        bodyLp.topMargin = dp(5);
         box.addView(bodyView, bodyLp);
         return box;
     }
@@ -788,10 +808,6 @@ public class MainActivity extends Activity
         return Typeface.create("sans-serif-medium", Typeface.NORMAL);
     }
 
-    private static Typeface condensedType() {
-        return Typeface.create("sans-serif-condensed", Typeface.BOLD);
-    }
-
     private GradientDrawable rounded(int fill, int stroke, int radiusDp) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(fill);
@@ -799,14 +815,6 @@ public class MainActivity extends Activity
         if (stroke != 0) {
             drawable.setStroke(Math.max(1, dp(1)), stroke);
         }
-        return drawable;
-    }
-
-    private GradientDrawable topRounded(int fill, int radiusDp) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(fill);
-        float r = dp(radiusDp);
-        drawable.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         return drawable;
     }
 
@@ -849,9 +857,9 @@ public class MainActivity extends Activity
         return view;
     }
 
-    /** Flat text button: no fill, ripple only, at least 48dp tall. */
-    private Button textButton(String label, float sizeSp, int color,
-                              Typeface typeface) {
+    /** Flat button with a rounded ripple and no platform button chrome. */
+    private Button pillButton(String label, float sizeSp, int color,
+                              int fill, int stroke, Typeface typeface) {
         Button button = new Button(this);
         button.setText(label);
         button.setTextSize(sizeSp);
@@ -863,10 +871,10 @@ public class MainActivity extends Activity
         button.setMinimumWidth(0);
         button.setMinHeight(0);
         button.setMinimumHeight(0);
-        button.setPadding(0, 0, 0, 0);
+        button.setPadding(dp(14), dp(12), dp(14), dp(12));
         button.setIncludeFontPadding(false);
         button.setStateListAnimator(null);
-        button.setBackground(rippleBg(rounded(0x00000000, 0, 10), 10, RIPPLE));
+        button.setBackground(rippleBg(rounded(fill, stroke, 10), 10, RIPPLE));
         button.setClickable(true);
         button.setFocusable(true);
         return button;
@@ -886,37 +894,6 @@ public class MainActivity extends Activity
         view.setLayoutParams(new LinearLayout.LayoutParams(
                 MATCH, Math.max(1, dp(1))));
         return view;
-    }
-
-    private View insetDivider(int leftDp) {
-        View view = divider(COL_HAIRLINE);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                MATCH, Math.max(1, dp(1)));
-        lp.leftMargin = dp(leftDp);
-        view.setLayoutParams(lp);
-        return view;
-    }
-
-    private View stepRow(String number, String body, int topMarginDp) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.TOP);
-        TextView num = text(number, 12f, COL_TEXT3, condensedType());
-        num.setGravity(Gravity.TOP | Gravity.START);
-        num.setIncludeFontPadding(false);
-        num.setPadding(0, dp(2), 0, 0);
-        row.addView(num, new LinearLayout.LayoutParams(dp(18), WRAP));
-        TextView label = text(body, 13.5f, COL_TEXT2);
-        label.setLineSpacing(dp(2), 1f);
-        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0, WRAP, 1f);
-        labelLp.leftMargin = dp(4);
-        row.addView(label, labelLp);
-        if (topMarginDp > 0) {
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-            rowLp.topMargin = dp(topMarginDp);
-            row.setLayoutParams(rowLp);
-        }
-        return row;
     }
 
     private void setupWindow() {
@@ -954,8 +931,8 @@ public class MainActivity extends Activity
 
         root.addView(buildHeader());
         root.addView(buildConnection());
-        root.addView(buildUpdateSection());
         root.addView(buildLibrary());
+        root.addView(buildUpdateSection());
         root.addView(buildPrivacyFooter());
 
         applyRootInsets(scroll);
@@ -966,99 +943,87 @@ public class MainActivity extends Activity
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(0, dp(10), 0, dp(6));
+        header.setPadding(0, dp(12), 0, dp(8));
 
         ImageView mark = new ImageView(this);
         mark.setImageResource(R.drawable.ic_brand_mark);
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        header.addView(mark, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        header.addView(mark, new LinearLayout.LayoutParams(dp(22), dp(22)));
 
-        TextView wordmark = text("Fragloop", 17f, COL_TEXT, mediumType());
-        wordmark.setLetterSpacing(0.01f);
+        TextView wordmark = text("Fragloop", 20f, COL_TEXT, mediumType());
         LinearLayout.LayoutParams wordLp = new LinearLayout.LayoutParams(WRAP, WRAP);
         wordLp.leftMargin = dp(10);
         header.addView(wordmark, wordLp);
-
-        TextView eyebrow = text("MOBILE", 10.5f, COL_TEXT3, mediumType());
-        eyebrow.setLetterSpacing(0.16f);
-        LinearLayout.LayoutParams eyebrowLp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        eyebrowLp.leftMargin = dp(8);
-        header.addView(eyebrow, eyebrowLp);
         return header;
     }
 
     private View buildConnection() {
-        LinearLayout block = new LinearLayout(this);
-        block.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams blockLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        blockLp.topMargin = dp(26);
-        block.setLayoutParams(blockLp);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(COL_SURFACE, COL_STROKE, 20));
+        card.setPadding(dp(20), dp(20), dp(20), dp(20));
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        cardLp.topMargin = dp(12);
+        card.setLayoutParams(cardLp);
 
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
-        statusRow.setGravity(Gravity.TOP);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
 
         FrameLayout ring = new FrameLayout(this);
-        ring.setBackground(oval(0x2ED9A54A));
+        ring.setBackground(oval(0x26D5A152));
         statusRing = ring;
         statusDot = new View(this);
         statusDot.setBackground(oval(COL_WARN));
-        ring.addView(statusDot, new FrameLayout.LayoutParams(dp(8), dp(8), Gravity.CENTER));
-        LinearLayout.LayoutParams ringLp =
-                new LinearLayout.LayoutParams(dp(16), dp(16));
-        ringLp.topMargin = dp(3);
-        statusRow.addView(ring, ringLp);
+        ring.addView(statusDot, new FrameLayout.LayoutParams(dp(7), dp(7), Gravity.CENTER));
+        statusRow.addView(ring, new LinearLayout.LayoutParams(dp(16), dp(16)));
 
-        LinearLayout statusTexts = new LinearLayout(this);
-        statusTexts.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0, WRAP, 1f);
-        textsLp.leftMargin = dp(12);
-        textsLp.rightMargin = dp(4);
-        statusTexts.setLayoutParams(textsLp);
-        statusTitle = text("", 15.5f, COL_TEXT, mediumType());
+        statusTitle = text("", 17f, COL_TEXT, mediumType());
         statusTitle.setMaxLines(2);
         statusTitle.setEllipsize(TextUtils.TruncateAt.END);
-        statusTexts.addView(statusTitle);
-        statusSubtitle = text("", 13.5f, COL_TEXT2);
-        statusSubtitle.setLineSpacing(dp(2), 1f);
-        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        subLp.topMargin = dp(3);
-        statusTexts.addView(statusSubtitle, subLp);
-        statusRow.addView(statusTexts);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        titleLp.leftMargin = dp(10);
+        statusRow.addView(statusTitle, titleLp);
 
-        unpair = textButton("Unpair", 13f, COL_TEXT3, mediumType());
-        unpair.setMinHeight(dp(48));
-        // Keeps the 48dp target while lining the label up with the title.
-        unpair.setPadding(dp(10), 0, 0, dp(27));
+        unpair = pillButton("Unpair", 13f, COL_TEXT3, 0x00000000, 0,
+                mediumType());
+        unpair.setMinimumHeight(dp(44));
+        unpair.setPadding(dp(8), dp(8), dp(2), dp(8));
         unpair.setContentDescription("Unpair phone");
         unpair.setOnClickListener(v -> confirmUnpair());
         statusRow.addView(unpair, new LinearLayout.LayoutParams(WRAP, WRAP));
-        block.addView(statusRow, new LinearLayout.LayoutParams(MATCH, WRAP));
+        card.addView(statusRow, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        statusSubtitle = text("", 13f, COL_TEXT2);
+        statusSubtitle.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        subLp.topMargin = dp(6);
+        card.addView(statusSubtitle, subLp);
 
         transferCard = new LinearLayout(this);
         transferCard.setOrientation(LinearLayout.VERTICAL);
-        transferCard.setBackground(rounded(COL_SURFACE, 0, 12));
+        transferCard.setBackground(rounded(COL_SURFACE_2, 0, 14));
         transferCard.setPadding(dp(16), dp(14), dp(16), dp(16));
         LinearLayout.LayoutParams transferLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        transferLp.topMargin = dp(18);
+        transferLp.topMargin = dp(16);
         transferCard.setLayoutParams(transferLp);
         transferCard.setVisibility(View.GONE);
 
         LinearLayout transferTop = new LinearLayout(this);
         transferTop.setOrientation(LinearLayout.HORIZONTAL);
         transferTop.setGravity(Gravity.CENTER_VERTICAL);
-        TextView transferEyebrow = text("RECEIVING FROM PC", 10.5f,
+        TextView transferEyebrow = text("Receiving from PC", 12f,
                 COL_ACCENT, mediumType());
-        transferEyebrow.setLetterSpacing(0.16f);
         transferTop.addView(transferEyebrow,
                 new LinearLayout.LayoutParams(0, WRAP, 1f));
         transferPercent = text("0%", 15f, COL_TEXT, mediumType());
+        transferPercent.setFontFeatureSettings("tnum");
         transferTop.addView(transferPercent,
                 new LinearLayout.LayoutParams(WRAP, WRAP));
         transferCard.addView(transferTop,
                 new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        transferName = text("", 14f, COL_TEXT, mediumType());
+        transferName = text("", 13.5f, COL_TEXT, mediumType());
         transferName.setMaxLines(1);
         transferName.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         LinearLayout.LayoutParams transferNameLp =
@@ -1066,7 +1031,7 @@ public class MainActivity extends Activity
         transferNameLp.topMargin = dp(8);
         transferCard.addView(transferName, transferNameLp);
 
-        transferSize = text("", 12.5f, COL_TEXT3);
+        transferSize = text("", 12f, COL_TEXT3);
         LinearLayout.LayoutParams transferSizeLp =
                 new LinearLayout.LayoutParams(MATCH, WRAP);
         transferSizeLp.topMargin = dp(2);
@@ -1074,7 +1039,7 @@ public class MainActivity extends Activity
 
         LinearLayout transferTrack = new LinearLayout(this);
         transferTrack.setOrientation(LinearLayout.HORIZONTAL);
-        transferTrack.setBackground(rounded(COL_HAIRLINE, 0, 2));
+        transferTrack.setBackground(rounded(0xFF33373E, 0, 2));
         transferProgressFill = new View(this);
         transferProgressFill.setBackground(rounded(COL_ACCENT, 0, 2));
         transferTrack.addView(transferProgressFill,
@@ -1086,108 +1051,80 @@ public class MainActivity extends Activity
                 new LinearLayout.LayoutParams(MATCH, dp(4));
         transferTrackLp.topMargin = dp(12);
         transferCard.addView(transferTrack, transferTrackLp);
-        block.addView(transferCard);
+        card.addView(transferCard);
 
         codeBlock = new LinearLayout(this);
         codeBlock.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams codeLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        codeLp.topMargin = dp(18);
+        codeBlock.setLayoutParams(codeLp);
 
-        LinearLayout codeHeader = new LinearLayout(this);
-        codeHeader.setOrientation(LinearLayout.HORIZONTAL);
-        codeHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView codeLabel = text("PAIRING CODE", 10.5f, COL_TEXT3, mediumType());
-        codeLabel.setLetterSpacing(0.16f);
-        codeHeader.addView(codeLabel, new LinearLayout.LayoutParams(0, WRAP, 1f));
-
-        copyCode = textButton("Copy", 13f, COL_ACCENT, mediumType());
-        copyCode.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                R.drawable.ic_copy, 0, 0, 0);
-        copyCode.setCompoundDrawableTintList(ColorStateList.valueOf(COL_ACCENT));
-        copyCode.setCompoundDrawablePadding(dp(6));
-        copyCode.setMinHeight(dp(48));
-        copyCode.setPadding(dp(10), 0, dp(2), 0);
-        copyCode.setContentDescription("Copy pairing code");
-        copyCode.setOnClickListener(v -> copyPairCode());
-        codeHeader.addView(copyCode, new LinearLayout.LayoutParams(WRAP, WRAP));
-        codeBlock.addView(codeHeader, new LinearLayout.LayoutParams(MATCH, WRAP));
+        TextView codeLabel = text("Pairing code", 12f, COL_TEXT3, mediumType());
+        codeBlock.addView(codeLabel, new LinearLayout.LayoutParams(WRAP, WRAP));
 
         codeRow = new LinearLayout(this);
         codeRow.setOrientation(LinearLayout.HORIZONTAL);
         codeRow.setGravity(Gravity.CENTER);
-        codeRow.setMinimumHeight(dp(64));
-        codeRow.setBackground(rounded(COL_SURFACE, 0, 12));
-        codeRow.setPadding(dp(8), dp(8), dp(8), dp(8));
+        codeRow.setMinimumHeight(dp(76));
+        codeRow.setBackground(rounded(COL_SURFACE_2, 0, 14));
+        codeRow.setPadding(dp(10), dp(8), dp(10), dp(8));
         codeRow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         codeDigits = new TextView[6];
         for (int i = 0; i < 6; i++) {
             TextView digit = new TextView(this);
             digit.setGravity(Gravity.CENTER);
-            digit.setTextSize(32f);
-            digit.setTypeface(condensedType());
+            digit.setTextSize(30f);
+            digit.setTypeface(mediumType());
             digit.setTextColor(COL_TEXT3);
-            digit.setLetterSpacing(0.04f);
             digit.setIncludeFontPadding(false);
-            digit.setMinimumWidth(dp(26));
             digit.setPadding(dp(3), 0, dp(3), 0);
             digit.setText("–");
             digit.setImportantForAccessibility(
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             LinearLayout.LayoutParams digitLp =
-                    new LinearLayout.LayoutParams(WRAP, WRAP);
+                    new LinearLayout.LayoutParams(0, WRAP, 1f);
             if (i == 3) {
-                digitLp.leftMargin = dp(12);
+                digitLp.leftMargin = dp(10);
             }
             codeRow.addView(digit, digitLp);
             codeDigits[i] = digit;
         }
         codeBlock.addView(codeRow, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        View stepsDivider = divider(COL_HAIRLINE);
-        LinearLayout.LayoutParams stepsDividerLp =
-                new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(1)));
-        stepsDividerLp.topMargin = dp(20);
-        stepsDividerLp.bottomMargin = dp(14);
-        codeBlock.addView(stepsDivider, stepsDividerLp);
+        copyCode = pillButton("Copy code", 14f, COL_INK, COL_TEXT, 0,
+                mediumType());
+        copyCode.setMinHeight(dp(46));
+        copyCode.setContentDescription("Copy pairing code");
+        copyCode.setOnClickListener(v -> copyPairCode());
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        copyLp.topMargin = dp(12);
+        codeBlock.addView(copyCode, copyLp);
 
-        LinearLayout steps = new LinearLayout(this);
-        steps.setOrientation(LinearLayout.VERTICAL);
-        steps.addView(stepRow("1",
-                "Open Fragloop Studio → Settings → Mobile.", 0));
-        steps.addView(stepRow("2",
-                "Click Pair phone, pick this phone and enter the code.",
-                dp(10)));
-        steps.addView(stepRow("3",
-                "Keep both devices on the same Wi-Fi network.", dp(10)));
-        codeBlock.addView(steps, new LinearLayout.LayoutParams(MATCH, WRAP));
-
-        LinearLayout.LayoutParams codeLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        codeLp.topMargin = dp(10);
-        block.addView(codeBlock, codeLp);
-        return block;
+        card.addView(codeBlock);
+        return card;
     }
 
     private View buildUpdateSection() {
-        LinearLayout section = new LinearLayout(this);
-        section.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams sectionLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        sectionLp.topMargin = dp(26);
-        section.setLayoutParams(sectionLp);
-
-        section.addView(divider(COL_HAIRLINE));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(COL_SURFACE, COL_STROKE, 14));
+        card.setPadding(dp(16), dp(12), dp(12), dp(12));
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        cardLp.topMargin = dp(28);
+        card.setLayoutParams(cardLp);
 
         updateRow = new LinearLayout(this);
         updateRow.setOrientation(LinearLayout.HORIZONTAL);
         updateRow.setGravity(Gravity.CENTER_VERTICAL);
-        updateRow.setMinimumHeight(dp(56));
-        updateRow.setPadding(0, dp(6), 0, dp(6));
-        updateRow.setForeground(rippleFg(0, RIPPLE));
+        updateRow.setMinimumHeight(dp(52));
+        updateRow.setForeground(rippleFg(10, RIPPLE));
         updateRow.setClickable(true);
         updateRow.setFocusable(true);
         updateRow.setOnClickListener(v -> onUpdateRowClicked());
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0, WRAP, 1f);
-        texts.setLayoutParams(textsLp);
+        texts.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP, 1f));
         TextView title = text("App updates", 14f, COL_TEXT, mediumType());
         texts.addView(title);
         updateSubtitle = text("", 12.5f, COL_TEXT3);
@@ -1198,17 +1135,17 @@ public class MainActivity extends Activity
         texts.addView(updateSubtitle, subLp);
         updateRow.addView(texts);
 
-        updateAction = textButton("Update", 14f, COL_ACCENT, mediumType());
-        updateAction.setMinHeight(dp(48));
-        updateAction.setPadding(dp(12), 0, dp(2), 0);
+        updateAction = pillButton("Update", 13.5f, COL_TEXT, COL_SURFACE_2, 0,
+                mediumType());
+        updateAction.setMinHeight(dp(40));
         updateAction.setOnClickListener(v -> onUpdateActionClicked());
         updateAction.setVisibility(View.GONE);
         updateRow.addView(updateAction, new LinearLayout.LayoutParams(WRAP, WRAP));
-        section.addView(updateRow, new LinearLayout.LayoutParams(MATCH, WRAP));
+        card.addView(updateRow, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         updateProgressTrack = new LinearLayout(this);
         updateProgressTrack.setOrientation(LinearLayout.HORIZONTAL);
-        updateProgressTrack.setBackground(rounded(COL_HAIRLINE, 0, 1));
+        updateProgressTrack.setBackground(rounded(0xFF33373E, 0, 1));
         updateProgressFill = new View(this);
         updateProgressFill.setBackground(rounded(COL_ACCENT, 0, 1));
         updateProgressTrack.addView(updateProgressFill,
@@ -1217,21 +1154,21 @@ public class MainActivity extends Activity
         updateProgressTrack.addView(updateProgressRest,
                 new LinearLayout.LayoutParams(0, MATCH, 100f));
         updateProgressTrack.setVisibility(View.GONE);
-        section.addView(updateProgressTrack,
-                new LinearLayout.LayoutParams(MATCH, dp(2)));
-
-        section.addView(divider(COL_HAIRLINE));
-        return section;
+        LinearLayout.LayoutParams progressLp =
+                new LinearLayout.LayoutParams(MATCH, dp(3));
+        progressLp.topMargin = dp(8);
+        card.addView(updateProgressTrack, progressLp);
+        return card;
     }
 
     private View buildLibrary() {
         LinearLayout section = new LinearLayout(this);
         section.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams sectionLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        sectionLp.topMargin = dp(28);
+        sectionLp.topMargin = dp(32);
         section.setLayoutParams(sectionLp);
 
-        TextView heading = text("From your PC", 20f, COL_TEXT, mediumType());
+        TextView heading = text("Clips", 22f, COL_TEXT, mediumType());
         section.addView(heading, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         filesSummary = text("", 12.5f, COL_TEXT3);
@@ -1239,21 +1176,24 @@ public class MainActivity extends Activity
         summaryLp.topMargin = dp(4);
         section.addView(filesSummary, summaryLp);
 
-        LinearLayout filterRow = new LinearLayout(this);
-        filterRow.setOrientation(LinearLayout.HORIZONTAL);
-        filterRow.setGravity(Gravity.BOTTOM);
+        libraryTabs = new LinearLayout(this);
+        libraryTabs.setOrientation(LinearLayout.HORIZONTAL);
+        libraryTabs.setBackground(rounded(COL_SURFACE, COL_STROKE, 12));
+        libraryTabs.setPadding(dp(4), dp(4), dp(4), dp(4));
+        libraryTabs.setWeightSum(3f);
+        LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        tabsLp.topMargin = dp(16);
+        libraryTabs.setLayoutParams(tabsLp);
+
         String[] filters = {"All", "Videos", "Screenshots"};
         filterTabs = new FrameLayout[filters.length];
         filterLabels = new TextView[filters.length];
-        filterUnderlines = new View[filters.length];
         for (int i = 0; i < filters.length; i++) {
             final int index = i;
             FrameLayout tab = new FrameLayout(this);
             tab.setClickable(true);
             tab.setFocusable(true);
-            tab.setMinimumWidth(dp(48));
-            tab.setPadding(0, 0, dp(28), 0);
-            tab.setForeground(rippleFg(0, RIPPLE));
+            tab.setForeground(rippleFg(9, RIPPLE));
             tab.setAccessibilityDelegate(new View.AccessibilityDelegate() {
                 @Override
                 public void onInitializeAccessibilityNodeInfo(View host,
@@ -1263,53 +1203,31 @@ public class MainActivity extends Activity
                     info.setSelected(host.isSelected());
                 }
             });
-
-            LinearLayout inner = new LinearLayout(this);
-            inner.setOrientation(LinearLayout.VERTICAL);
-            TextView label = text(filters[i], 13.5f, COL_TEXT3, mediumType());
-            label.setSingleLine(true);
+            TextView label = text(filters[i], 13f, COL_TEXT3, mediumType());
             label.setGravity(Gravity.CENTER);
-            label.setPadding(0, 0, 0, dp(9));
-            inner.addView(label, new LinearLayout.LayoutParams(WRAP, WRAP));
-            View underline = new View(this);
-            underline.setBackgroundColor(0x00000000);
-            inner.addView(underline, new LinearLayout.LayoutParams(MATCH, dp(2)));
-            tab.addView(inner, new FrameLayout.LayoutParams(WRAP, WRAP,
-                    Gravity.BOTTOM | Gravity.START));
+            tab.addView(label, new FrameLayout.LayoutParams(MATCH, MATCH));
             tab.setOnClickListener(v -> {
                 if (fileFilter != index) {
                     fileFilter = index;
                     refreshFiles();
                 }
             });
-            filterRow.addView(tab, new LinearLayout.LayoutParams(WRAP, dp(48)));
+            libraryTabs.addView(tab,
+                    new LinearLayout.LayoutParams(0, dp(40), 1f));
             filterTabs[i] = tab;
             filterLabels[i] = label;
-            filterUnderlines[i] = underline;
         }
-        libraryTabs = new LinearLayout(this);
-        libraryTabs.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams filterLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        filterLp.topMargin = dp(6);
-        libraryTabs.addView(filterRow, filterLp);
-        libraryTabs.addView(divider(COL_HAIRLINE));
-        section.addView(libraryTabs, new LinearLayout.LayoutParams(MATCH, WRAP));
+        section.addView(libraryTabs);
 
         filesContainer = new LinearLayout(this);
         filesContainer.setOrientation(LinearLayout.VERTICAL);
-        section.addView(filesContainer, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout.LayoutParams filesLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        filesLp.topMargin = dp(16);
+        section.addView(filesContainer, filesLp);
         return section;
     }
 
     private View buildPrivacyFooter() {
-        LinearLayout footer = new LinearLayout(this);
-        footer.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams footerLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        footerLp.topMargin = dp(32);
-        footer.setLayoutParams(footerLp);
-
-        footer.addView(divider(COL_HAIRLINE));
-
         SpannableStringBuilder body = new SpannableStringBuilder(
                 "Private by design. ");
         int introEnd = body.length();
@@ -1317,15 +1235,11 @@ public class MainActivity extends Activity
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         body.setSpan(new TypefaceSpan("sans-serif-medium"), 0, introEnd,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        body.append("Transfers stay on your local Wi-Fi. Nothing goes to the "
-                + "cloud, and files are saved once in your Gallery under "
-                + "Movies/\u2060Fragloop and Pictures/\u2060Fragloop.");
-        TextView view = text(body, 12.5f, COL_TEXT3);
+        body.append("Local Wi-Fi only — files are saved once to your Gallery.");
+        TextView view = text(body, 12f, COL_TEXT3);
         view.setLineSpacing(dp(3), 1f);
-        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        bodyLp.topMargin = dp(16);
-        footer.addView(view, bodyLp);
-        return footer;
+        view.setPadding(0, dp(24), 0, 0);
+        return view;
     }
 
     private static final class Thumb {
@@ -1335,10 +1249,10 @@ public class MainActivity extends Activity
         FrameLayout play;
     }
 
-    private Thumb buildThumb(HistoryStore.Item item, int sizeDp, int radiusDp) {
+    private Thumb buildThumb(HistoryStore.Item item) {
         Thumb thumb = new Thumb();
         FrameLayout frame = new FrameLayout(this);
-        frame.setBackground(rounded(COL_SURFACE, 0, radiusDp));
+        frame.setBackgroundColor(COL_SURFACE_2);
         frame.setClipToOutline(true);
         thumb.frame = frame;
 
@@ -1348,26 +1262,24 @@ public class MainActivity extends Activity
         frame.addView(image, new FrameLayout.LayoutParams(MATCH, MATCH));
         thumb.image = image;
 
-        TextView badge = text(item.isImage() ? "PNG" : "VIDEO", 8.5f, COL_TEXT3,
+        TextView badge = text(item.isImage() ? "PNG" : "VIDEO", 9f, COL_TEXT2,
                 mediumType());
-        badge.setLetterSpacing(0.08f);
+        badge.setBackground(rounded(0xB3101114, 0, 6));
+        badge.setPadding(dp(7), dp(3), dp(7), dp(3));
         frame.addView(badge, new FrameLayout.LayoutParams(
                 WRAP, WRAP, Gravity.CENTER));
         thumb.badge = badge;
 
         if (!item.isImage()) {
-            int playSize = Math.round(sizeDp * 0.36f);
-            int glyphSize = Math.max(7, Math.round(playSize * 0.5f));
-            int inset = Math.max(3, Math.round(sizeDp * 0.07f));
             FrameLayout play = new FrameLayout(this);
-            play.setBackground(oval(0x9E000000));
+            play.setBackground(oval(0xA6101114));
             ImageView glyph = iconView(R.drawable.ic_play_arrow, 0xFFFFFFFF);
             play.addView(glyph, new FrameLayout.LayoutParams(
-                    dp(glyphSize), dp(glyphSize), Gravity.CENTER));
+                    dp(12), dp(12), Gravity.CENTER));
             FrameLayout.LayoutParams playLp = new FrameLayout.LayoutParams(
-                    dp(playSize), dp(playSize), Gravity.START | Gravity.BOTTOM);
-            playLp.leftMargin = dp(inset);
-            playLp.bottomMargin = dp(inset);
+                    dp(28), dp(28), Gravity.START | Gravity.BOTTOM);
+            playLp.leftMargin = dp(10);
+            playLp.bottomMargin = dp(10);
             play.setVisibility(View.GONE);
             frame.addView(play, playLp);
             thumb.play = play;
@@ -1381,7 +1293,7 @@ public class MainActivity extends Activity
             applyThumb(holder, cached);
             return;
         }
-        final int px = dp(144);
+        final int px = dp(192);
         final String uriText = item.uri;
         thumbPool.execute(() -> {
             Bitmap bitmap = null;
@@ -1414,21 +1326,20 @@ public class MainActivity extends Activity
         }
     }
 
-    private View buildFileRow(HistoryStore.Item item) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setClickable(true);
-        row.setFocusable(true);
-        row.setForeground(rippleFg(0, RIPPLE));
-        row.setPadding(0, dp(12), 0, dp(12));
-        row.setLayoutParams(new LinearLayout.LayoutParams(MATCH, WRAP));
-        row.setOnClickListener(view -> openItem(item));
-        row.setOnLongClickListener(view -> {
+    private View buildFileCard(HistoryStore.Item item, int thumbHeightPx) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(COL_SURFACE, COL_STROKE, 16));
+        card.setClipToOutline(true);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setForeground(rippleFg(16, RIPPLE));
+        card.setOnClickListener(view -> openItem(item));
+        card.setOnLongClickListener(view -> {
             showItemMenu(item);
             return true;
         });
-        row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+        card.setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override
             public void onInitializeAccessibilityNodeInfo(View host,
                     AccessibilityNodeInfo info) {
@@ -1448,35 +1359,18 @@ public class MainActivity extends Activity
             }
         });
 
-        Thumb thumb = buildThumb(item, 56, 8);
-        row.addView(thumb.frame, new LinearLayout.LayoutParams(dp(56), dp(56)));
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0, WRAP, 1f);
-        textsLp.leftMargin = dp(14);
-        textsLp.rightMargin = dp(2);
-        texts.setLayoutParams(textsLp);
-
-        TextView name = text(item.name, 14.5f, COL_TEXT, mediumType());
-        name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        texts.addView(name);
-
-        TextView meta = text(itemMeta(item), 12.5f, COL_TEXT3);
-        meta.setSingleLine(true);
-        meta.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        metaLp.topMargin = dp(3);
-        texts.addView(meta, metaLp);
-        row.addView(texts);
+        Thumb thumb = buildThumb(item);
+        FrameLayout media = new FrameLayout(this);
+        media.addView(thumb.frame,
+                new FrameLayout.LayoutParams(MATCH, MATCH));
+        card.addView(media, new LinearLayout.LayoutParams(MATCH, thumbHeightPx));
 
         ImageButton more = new ImageButton(this);
-        more.setBackground(null);
+        more.setBackground(oval(0xB3101114));
         more.setImageResource(R.drawable.ic_more_vert);
-        more.setImageTintList(ColorStateList.valueOf(COL_TEXT3));
+        more.setImageTintList(ColorStateList.valueOf(0xFFFFFFFF));
         more.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        more.setPadding(dp(15), dp(15), dp(15), dp(15));
+        more.setPadding(dp(7), dp(7), dp(7), dp(7));
         more.setForeground(circleRippleFg(RIPPLE));
         more.setContentDescription("Actions for " + item.name);
         more.setClickable(true);
@@ -1486,10 +1380,31 @@ public class MainActivity extends Activity
             showItemMenu(item);
             return true;
         });
-        row.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        FrameLayout.LayoutParams moreLp = new FrameLayout.LayoutParams(
+                dp(34), dp(34), Gravity.TOP | Gravity.END);
+        moreLp.topMargin = dp(8);
+        moreLp.rightMargin = dp(8);
+        media.addView(more, moreLp);
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(dp(12), dp(10), dp(12), dp(12));
+
+        TextView name = text(item.name, 13f, COL_TEXT, mediumType());
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        info.addView(name);
+
+        TextView meta = text(itemMeta(item), 11.5f, COL_TEXT3);
+        meta.setSingleLine(true);
+        meta.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        metaLp.topMargin = dp(3);
+        info.addView(meta, metaLp);
+        card.addView(info, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         loadThumb(item, thumb);
-        return row;
+        return card;
     }
 
     // ---- long-press actions ----
@@ -1501,22 +1416,27 @@ public class MainActivity extends Activity
 
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(topRounded(COL_RAISED, 20));
-        sheet.setPadding(dp(20), dp(10), dp(20), dp(8));
+        sheet.setBackground(rounded(COL_SURFACE, COL_STROKE, 24));
+        sheet.setPadding(dp(20), dp(10), dp(20), dp(20));
 
         View grabber = new View(this);
-        grabber.setBackground(rounded(0xFF333A45, 0, 2));
+        grabber.setBackground(rounded(0xFF454950, 0, 2));
         LinearLayout.LayoutParams grabberLp =
                 new LinearLayout.LayoutParams(dp(32), dp(4));
         grabberLp.gravity = Gravity.CENTER_HORIZONTAL;
-        grabberLp.bottomMargin = dp(16);
+        grabberLp.bottomMargin = dp(18);
         sheet.addView(grabber, grabberLp);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        Thumb thumb = buildThumb(item, 44, 6);
-        header.addView(thumb.frame, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        FrameLayout thumbBox = new FrameLayout(this);
+        thumbBox.setBackground(rounded(COL_SURFACE_2, 0, 10));
+        thumbBox.setClipToOutline(true);
+        Thumb thumb = buildThumb(item);
+        thumbBox.addView(thumb.frame,
+                new FrameLayout.LayoutParams(MATCH, MATCH));
+        header.addView(thumbBox, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         LinearLayout headerTexts = new LinearLayout(this);
         headerTexts.setOrientation(LinearLayout.VERTICAL);
@@ -1524,11 +1444,11 @@ public class MainActivity extends Activity
                 new LinearLayout.LayoutParams(0, WRAP, 1f);
         headerTextsLp.leftMargin = dp(14);
         headerTexts.setLayoutParams(headerTextsLp);
-        TextView title = text(item.name, 15f, COL_TEXT, mediumType());
+        TextView title = text(item.name, 14.5f, COL_TEXT, mediumType());
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         headerTexts.addView(title);
-        TextView meta = text(itemMeta(item), 12.5f, COL_TEXT3);
+        TextView meta = text(itemMeta(item), 12f, COL_TEXT3);
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(MATCH, WRAP);
         metaLp.topMargin = dp(3);
         headerTexts.addView(meta, metaLp);
@@ -1536,41 +1456,38 @@ public class MainActivity extends Activity
         sheet.addView(header, new LinearLayout.LayoutParams(MATCH, WRAP));
         loadThumb(item, thumb);
 
-        View topDivider = divider(COL_HAIRLINE_STRONG);
-        LinearLayout.LayoutParams topDividerLp =
-                new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(1)));
-        topDividerLp.topMargin = dp(16);
-        topDividerLp.bottomMargin = dp(4);
-        sheet.addView(topDivider, topDividerLp);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        actionsLp.topMargin = dp(20);
+        sheet.addView(actions, actionsLp);
 
-        sheet.addView(actionRow(R.drawable.ic_visibility, "Open", null,
+        actions.addView(actionRow(R.drawable.ic_visibility, "Open", null,
                 "Open in Gallery", false, () -> {
                     dialog.dismiss();
                     openItem(item);
                 }));
-        sheet.addView(divider(COL_HAIRLINE_STRONG));
-        sheet.addView(actionRow(R.drawable.ic_share, "Share", null,
+        actions.addView(actionRow(R.drawable.ic_share, "Share", null,
                 "Share to another app", false, () -> {
                     dialog.dismiss();
                     shareItem(item);
                 }));
-        sheet.addView(divider(COL_HAIRLINE_STRONG));
-        sheet.addView(actionRow(R.drawable.ic_delete, "Delete",
+        actions.addView(actionRow(R.drawable.ic_delete, "Delete",
                 "Remove from this phone and Gallery",
                 "Delete from phone and Gallery", true, () -> {
                     dialog.dismiss();
                     confirmDelete(item);
                 }));
 
-        Button cancel = textButton("Cancel", 15f, COL_TEXT2, mediumType());
-        cancel.setMinHeight(dp(52));
-        cancel.setGravity(Gravity.CENTER);
+        Button cancel = pillButton("Cancel", 14.5f, COL_TEXT2, COL_SURFACE_2, 0,
+                mediumType());
+        cancel.setMinHeight(dp(48));
         LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        cancelLp.topMargin = dp(2);
+        cancelLp.topMargin = dp(12);
         cancel.setOnClickListener(view -> dialog.dismiss());
         sheet.addView(cancel, cancelLp);
 
-        applyBottomInset(sheet, dp(20), dp(10), dp(20), dp(8));
+        applyBottomInset(sheet, dp(20), dp(10), dp(20), dp(20));
         ScrollView sheetScroll = new ScrollView(this);
         sheetScroll.setVerticalScrollBarEnabled(false);
         sheetScroll.addView(sheet, new FrameLayout.LayoutParams(MATCH, WRAP));
@@ -1584,10 +1501,10 @@ public class MainActivity extends Activity
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams attrs = window.getAttributes();
             attrs.width = Math.min(
-                    getResources().getDisplayMetrics().widthPixels, dp(580));
+                    getResources().getDisplayMetrics().widthPixels, dp(560));
             attrs.height = WindowManager.LayoutParams.WRAP_CONTENT;
             attrs.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            attrs.dimAmount = 0.65f;
+            attrs.dimAmount = 0.6f;
             window.setAttributes(attrs);
         }
     }
@@ -1599,21 +1516,24 @@ public class MainActivity extends Activity
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setClickable(true);
         row.setFocusable(true);
-        row.setMinimumHeight(dp(52));
-        row.setPadding(0, dp(12), 0, dp(12));
-        row.setForeground(rippleFg(10, RIPPLE));
+        row.setMinimumHeight(dp(54));
+        row.setForeground(rippleFg(12, RIPPLE));
         row.setContentDescription(description);
 
-        ImageView icon = iconView(iconRes, danger ? COL_DANGER : COL_TEXT2);
-        row.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        FrameLayout iconBox = new FrameLayout(this);
+        iconBox.setBackground(rounded(danger ? COL_ACCENT_DIM : COL_SURFACE_2,
+                0, 10));
+        iconBox.addView(iconView(iconRes, danger ? COL_ACCENT : COL_TEXT2),
+                new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        row.addView(iconBox, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams labelsLp = new LinearLayout.LayoutParams(0, WRAP, 1f);
-        labelsLp.leftMargin = dp(16);
+        labelsLp.leftMargin = dp(14);
         labels.setLayoutParams(labelsLp);
         TextView title = text(label, 15f,
-                danger ? COL_DANGER : COL_TEXT, mediumType());
+                danger ? COL_ACCENT : COL_TEXT, mediumType());
         labels.addView(title);
         if (hint != null) {
             TextView desc = text(hint, 12.5f, COL_TEXT3);
@@ -1631,21 +1551,18 @@ public class MainActivity extends Activity
         final Dialog dialog = new Dialog(this);
         dialog.setTitle(title);
         FrameLayout wrap = new FrameLayout(this);
-        wrap.setPadding(dp(14), dp(14), dp(14), dp(14));
+        wrap.setPadding(dp(16), dp(16), dp(16), dp(16));
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(COL_RAISED, COL_HAIRLINE_STRONG, 12));
-        // Right and bottom stay tight so action labels align 24dp in.
-        card.setPadding(dp(24), dp(24), dp(10), dp(8));
+        card.setBackground(rounded(COL_SURFACE, COL_STROKE, 20));
+        card.setPadding(dp(24), dp(24), dp(24), dp(16));
 
         TextView titleView = text(title, 18f, COL_TEXT, mediumType());
-        titleView.setPadding(0, 0, dp(14), 0);
         card.addView(titleView, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         TextView messageView = text(message, 13.5f, COL_TEXT2);
         messageView.setLineSpacing(dp(3), 1f);
-        messageView.setPadding(0, 0, dp(14), 0);
         LinearLayout.LayoutParams messageLp = new LinearLayout.LayoutParams(MATCH, WRAP);
         messageLp.topMargin = dp(10);
         card.addView(messageView, messageLp);
@@ -1653,19 +1570,19 @@ public class MainActivity extends Activity
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        Button cancel = textButton("Cancel", 14f, COL_TEXT2, mediumType());
-        cancel.setMinHeight(dp(48));
-        cancel.setPadding(dp(14), 0, dp(14), 0);
+        Button cancel = pillButton("Cancel", 14f, COL_TEXT2, COL_SURFACE_2, 0,
+                mediumType());
+        cancel.setMinHeight(dp(46));
         buttons.addView(cancel, new LinearLayout.LayoutParams(WRAP, WRAP));
-        Button go = textButton(actionLabel, 14f,
-                danger ? COL_DANGER : COL_ACCENT, mediumType());
-        go.setMinHeight(dp(48));
-        go.setPadding(dp(14), 0, dp(14), 0);
+        Button go = pillButton(actionLabel, 14f,
+                danger ? COL_ACCENT : COL_TEXT,
+                danger ? COL_ACCENT_DIM : COL_SURFACE_2, 0, mediumType());
+        go.setMinHeight(dp(46));
         LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        goLp.leftMargin = dp(2);
+        goLp.leftMargin = dp(8);
         buttons.addView(go, goLp);
         LinearLayout.LayoutParams buttonsLp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        buttonsLp.topMargin = dp(12);
+        buttonsLp.topMargin = dp(20);
         card.addView(buttons, buttonsLp);
 
         cancel.setOnClickListener(view -> dialog.dismiss());
@@ -1678,7 +1595,7 @@ public class MainActivity extends Activity
         cardScroll.setVerticalScrollBarEnabled(false);
         cardScroll.addView(card, new FrameLayout.LayoutParams(MATCH, WRAP));
         wrap.addView(cardScroll, new FrameLayout.LayoutParams(MATCH, WRAP));
-        applyBottomInset(wrap, dp(14), dp(14), dp(14), dp(14));
+        applyBottomInset(wrap, dp(16), dp(16), dp(16), dp(16));
         dialog.setContentView(wrap);
         dialog.setCanceledOnTouchOutside(true);
         dialog.show();
@@ -1688,11 +1605,11 @@ public class MainActivity extends Activity
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams attrs = window.getAttributes();
             attrs.width = Math.min(
-                    getResources().getDisplayMetrics().widthPixels - dp(28),
+                    getResources().getDisplayMetrics().widthPixels - dp(32),
                     dp(420));
             attrs.height = WindowManager.LayoutParams.WRAP_CONTENT;
             attrs.gravity = Gravity.CENTER;
-            attrs.dimAmount = 0.65f;
+            attrs.dimAmount = 0.6f;
             window.setAttributes(attrs);
         }
     }

@@ -1,8 +1,8 @@
 # Build the Android app (Fragloop Mobile) as a signed APK.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\build_android.ps1
 param(
-    [string]$VersionName = '1.2.0',
-    [int]$VersionCode = 8
+    [string]$VersionName = '1.3.0',
+    [int]$VersionCode = 9
 )
 
 $ErrorActionPreference = 'Stop'

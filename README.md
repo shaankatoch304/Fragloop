@@ -117,11 +117,10 @@ Fragloop Studio can send clips and screenshots straight to an Android phone
 on the same Wi-Fi. Transfers use UDP discovery (port 47825) and HTTP upload
 (port 47826) on your local network only; nothing is uploaded to the cloud.
 
-1. On the phone, install `Fragloop-Mobile-1.2.0.apk` from the releases page
+1. On the phone, install `Fragloop-Mobile-1.3.0.apk` from the releases page
    (allow "Install unknown apps" once) and open it. While unpaired it shows
-   "Waiting for pairing", a 6-digit code in six tiles with a Copy button and
-   three short setup steps; once paired it shows "Paired with <PC>" and an
-   Unpair action.
+   "Waiting for pairing" with a 6-digit code and a Copy code button; once
+   paired it shows "Paired with <PC>" and a quiet Unpair action.
 2. On the PC, open Fragloop Studio → Settings → Mobile → **Pair phone…**.
    Pick the phone in the list (or type its address) and enter the code.
 3. Right-click a clip → **Send to phone**, or tick several clips and click
@@ -129,11 +128,12 @@ on the same Wi-Fi. Transfers use UDP discovery (port 47825) and HTTP upload
    current file, bytes sent and percentage, and the phone shows a "Receiving
    from PC" card with the same 0-100% progress while it writes the file.
    Videos land in `Movies/Fragloop`, screenshots in `Pictures/Fragloop`.
-   The "From your PC" library summarises
-   the list (clips, videos, screenshots and total size) and filters with the
-   All / Videos / Screenshots tabs. Every received file is a flat row with a
-   thumbnail, name, type, size and time (nothing is stored twice). Tap a
-   file to open it, or hold it (or tap its ⋮ button) for the action sheet:
+   The **Clips** library summarises
+   the list (clips, videos, screenshots and total size), filters with a
+   segmented All / Videos / Screenshots control and lays files out as a
+   two-column thumbnail grid with name, type, size and time (nothing is stored
+   twice). Tap a file to open it, or hold it (or tap its ⋮ button) for the
+   action sheet:
    Open, Share to WhatsApp, Instagram and other apps through Android's share
    sheet, or Delete from the phone and Gallery after a confirmation. The
    **App updates** row checks the latest GitHub release for a newer
