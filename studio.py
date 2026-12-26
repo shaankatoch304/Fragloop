@@ -54,7 +54,7 @@ BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 THUMB_W, THUMB_H = 148, 84
 STRIP_FRAMES = 12
 STRIP_WIDTH = 260
-APP_VERSION = "1.2.3"
+APP_VERSION = "1.2.4"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
@@ -212,19 +212,21 @@ QWidget#recordWash {
     border-radius: 9px;
 }
 QLabel#shotTag, QLabel#bufferTag, QLabel#recordTag {
-    font-family: "Segoe UI"; font-size: 10.5px; font-weight: 600;
-    padding: 0 8px; border-radius: 4px;
-    background: rgba(18, 19, 22, 0.75); border: 1px solid #2b2e35;
+    font-family: "Segoe UI"; font-size: 10px; font-weight: 600;
+    padding: 0 7px; border-radius: 4px;
+    background: rgba(18, 19, 22, 0.62); border: none;
 }
-QLabel#shotTag { color: #f2c983; }
-QLabel#bufferTag { color: #c9b8ff; }
-QLabel#recordTag { color: #ff9b92; }
+QLabel#shotTag { color: #c9b387; }
+QLabel#bufferTag { color: #b0a2d4; }
+QLabel#recordTag { color: #d4938c; }
+QCheckBox#clipPick::indicator,
+QWidget#clipThumbBox QCheckBox::indicator {
+    border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(18, 19, 22, 0.4);
+}
+QWidget#clipThumbBox QCheckBox::indicator:checked {
+    background: #e05a4f; border-color: #e05a4f;
+}
 QWidget#clipThumbBox { background: #121316; border: none; border-radius: 9px; }
-QLabel#clipLen {
-    color: #eceef2; background: rgba(18, 19, 22, 0.75);
-    border: 1px solid #2b2e35; border-radius: 4px;
-    font-family: "Consolas"; font-size: 10px;
-}
 QWidget#clipFoot { background: transparent; border: none; }
 QLabel#clipName { color: #eceef2; font-family: "Segoe UI"; font-size: 12.5px; font-weight: 600; }
 QLabel#clipMeta { color: #9aa0ac; font-family: "Segoe UI"; font-size: 11.5px; }
@@ -3740,7 +3742,6 @@ class ClipRow(QWidget):
         self.setObjectName("shotRow" if self.shot else
                             "bufferRow" if self.buffer else "recordRow")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setFixedHeight(THUMB_H + 58)
         self.setCursor(Qt.ArrowCursor if self.pending
                        else Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.NoFocus if self.pending else Qt.StrongFocus)
@@ -3778,6 +3779,7 @@ class ClipRow(QWidget):
 
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.setMinimumWidth(210)
+        self.setMinimumHeight(THUMB_H + 52)
         self._thumb_box = QWidget(self)
         self._thumb_box.setObjectName("clipThumbBox")
         self._thumb_box.setFixedHeight(THUMB_H)
@@ -3817,12 +3819,6 @@ class ClipRow(QWidget):
         tag.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._tag = tag
 
-        self._len = QLabel("PNG" if self.shot else "--:--", self._thumb_box)
-        self._len.setObjectName("clipLen")
-        self._len.setFixedHeight(24)
-        self._len.setAlignment(Qt.AlignCenter)
-        self._len.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-
         if self.pending:
             self.setToolTip(f"{label}  ·  saving, please wait")
             self.setAccessibleName(f"{label}: {stem}")
@@ -3857,14 +3853,7 @@ class ClipRow(QWidget):
         self._label = label
         self._size = size
         self._when = when
-        if self.pending:
-            meta.setText(f"{label}  ·  Saving…")
-        elif self.shot:
-            meta.setText(f"Screenshot  ·  {size}  ·  {when}")
-        elif self.buffer:
-            meta.setText(f"Replay  ·  {size}  ·  {when}")
-        else:
-            meta.setText(f"Recording  ·  {size}  ·  {when}")
+        meta.setText("Saving…" if self.pending else f"{size}  ·  {when}")
         text.addWidget(name)
         text.addWidget(meta)
         foot_lay.addLayout(text, 1)
@@ -3884,6 +3873,8 @@ class ClipRow(QWidget):
         if self.pending:
             remove.setEnabled(False)
             remove.setToolTip("Available when the save finishes")
+        remove.hide()  # shown on hover or keyboard focus
+        self._remove = remove
         foot_lay.addWidget(remove)
         self._lay.addWidget(foot, 1)
         self._wash.lower()
@@ -3901,12 +3892,12 @@ class ClipRow(QWidget):
 
     def _redraw_thumb(self):
         w = max(1, self._thumb_box.width())
+        h = max(1, self._thumb_box.height())
         if self._image is None:
             return
-        image = self._image.copy(cover_rect(self._image.size(), w,
-                                            THUMB_H).toRect())
+        image = self._image.copy(cover_rect(self._image.size(), w, h).toRect())
         pm = QPixmap.fromImage(image.scaled(
-            w, THUMB_H, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
+            w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
         if not pm.isNull():
             self._pix = pm
             self._thumb.setPixmap(rounded(pm))
@@ -3919,19 +3910,20 @@ class ClipRow(QWidget):
             self._image = load_image(Path(png))
             self._redraw_thumb()
         if not self.shot and not self.pending and seconds > 0:
-            self._len.setText(clock(seconds))
-            self._meta.setText(f"{self._label}  ·  {clock(seconds)}  ·  "
-                               f"{self._size}  ·  {self._when}")
+            self._meta.setText(f"{clock(seconds)}  ·  {self._size}  ·  "
+                               f"{self._when}")
 
     def resizeEvent(self, event):
         self._wash.setGeometry(self.rect())
         self._focus_ring.setGeometry(self.rect())
         w = self._thumb_box.width()
-        self._thumb.setGeometry(0, 0, w, THUMB_H)
-        self._tag.setGeometry(10, 10, self._tag.sizeHint().width() + 16, 24)
-        lw = self._len.sizeHint().width() + 16
-        self._len.setGeometry(w - lw - 10, 10, lw, 24)
-        self.check.setGeometry(10, THUMB_H - 28, 18, 18)
+        h = min(150, max(THUMB_H, w * 9 // 16))
+        if self._thumb_box.height() != h:
+            self._thumb_box.setFixedHeight(h)
+            self.setFixedHeight(h + 52)
+        self._thumb.setGeometry(0, 0, w, h)
+        self._tag.setGeometry(10, 10, self._tag.sizeHint().width() + 14, 22)
+        self.check.setGeometry(10, h - 28, 18, 18)
         self._redraw_thumb()
         super().resizeEvent(event)
 
@@ -3940,14 +3932,18 @@ class ClipRow(QWidget):
             self._focus_ring.setGeometry(self.rect())
             self._focus_ring.show()
             self._focus_ring.raise_()
+            self._remove.show()
         super().focusInEvent(event)
 
     def focusOutEvent(self, event):
         self._focus_ring.hide()
+        self._remove.hide()
         super().focusOutEvent(event)
 
     def enterEvent(self, event):
         self._animate_hover(1.0)
+        if not self.pending:
+            self._remove.show()
         super().enterEvent(event)
 
     def leaveEvent(self, event):
@@ -3956,6 +3952,7 @@ class ClipRow(QWidget):
         if self._pointer_inside():
             return
         self._animate_hover(0.0)
+        self._remove.hide()
         super().leaveEvent(event)
 
     def _pointer_inside(self):
@@ -4360,9 +4357,9 @@ class Studio(QMainWindow):
         self.host = QWidget()
         self.host.setObjectName("clipHost")
         self.list = QGridLayout(self.host)
-        self.list.setContentsMargins(0, 0, 6, 0)
-        self.list.setHorizontalSpacing(12)
-        self.list.setVerticalSpacing(12)
+        self.list.setContentsMargins(2, 0, 6, 0)
+        self.list.setHorizontalSpacing(16)
+        self.list.setVerticalSpacing(16)
         self._grid_cols = 0
         self.scroll.setWidget(self.host)
         outer.addWidget(self.scroll, 1)
@@ -5068,7 +5065,7 @@ class Studio(QMainWindow):
 
     def _grid_columns(self):
         width = self.scroll.viewport().width() or (self.width() - 44)
-        return max(1, (max(240, width) + 12) // 262)
+        return max(1, (max(240, width) + 16) // 278)
 
     def _relayout_grid(self):
         cols = self._grid_columns()

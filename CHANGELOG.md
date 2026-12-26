@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.4 - 2026-12-26
+
+- Quieter clip cards: removed the duplicate duration badge and repeated type
+  from the meta line, softened the type pill and selection box, and show the
+  delete button only on hover or keyboard focus.
+- Taller 16:9 thumbnails (up to 150 px) with wider gaps between cards, so the
+  library reads as a gallery instead of a dense wall of tiles.
+
 ## 1.2.3 - 2026-12-26
 
 - Library is now a responsive thumbnail card grid (2-5 columns by window
