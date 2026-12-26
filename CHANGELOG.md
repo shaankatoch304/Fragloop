@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.2 - 2026-12-26
+
+- Quieter, flatter desktop UI: the library window, clip cards, Preferences and
+  dialogs now use solid charcoal surfaces, 1px borders, a single coral accent
+  and plain text instead of translucent washes and gradients. Grain is off by
+  default.
+- The header shows the version beside the Fragloop name, the footer shows total
+  clip size next to **Update now**, and Preferences uses a restrained selected
+  rail with plain controls.
+
 ## 1.2.1 - 2026-12-26
 
 - **Update now** is always visible in the footer. Clicking it checks GitHub

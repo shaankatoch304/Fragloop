@@ -54,7 +54,7 @@ BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 THUMB_W, THUMB_H = 148, 84
 STRIP_FRAMES = 12
 STRIP_WIDTH = 260
-APP_VERSION = "1.2.1"
+APP_VERSION = "1.2.2"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
@@ -69,184 +69,172 @@ INPUT_PROTOCOLS = ("-protocol_whitelist", "file,pipe")  # no remote inputs
 QSS = """
 QMainWindow { background: transparent; }
 QWidget#root {
-    background: rgba(11, 13, 17, 0.95);
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    border-radius: 18px;
+    background: #17181c;
+    border: 1px solid #2b2e35;
+    border-radius: 10px;
 }
-QLabel#title { color: #eef1f6; font-family: "Segoe UI"; font-size: 21px; font-weight: 600; }
-QLabel#count { color: #6f7789; font-family: "Segoe UI"; font-size: 11px; }
-QFrame#divider { background: #1a1f28; border: none; }
+QLabel#title { color: #eceef2; font-family: "Segoe UI"; font-size: 15px; font-weight: 600; }
+QLabel#versionTag { color: #6b717d; font-family: "Segoe UI"; font-size: 11px; }
+QLabel#count { color: #9aa0ac; font-family: "Segoe UI"; font-size: 12px; }
+QLabel#storageText { color: #9aa0ac; font-family: "Segoe UI"; font-size: 11.5px; }
+QFrame#divider { background: #2b2e35; border: none; }
 QPushButton#winbtn, QPushButton#winbtnClose {
-    color: #8a93a6; background: transparent; border: none;
-    border-radius: 10px; font-family: "Segoe UI"; font-size: 18px;
+    color: #9aa0ac; background: transparent; border: none;
+    border-radius: 6px; font-family: "Segoe UI"; font-size: 16px;
 }
-QPushButton#winbtn:hover { background: #1a1f29; color: #eef1f6; }
-QPushButton#winbtn:pressed { background: #141820; }
-QPushButton#winbtnClose:hover { background: #3a1a20; }
-QPushButton#winbtnClose:pressed { background: #2a1418; }
+QPushButton#winbtn:hover { background: #1d1f24; color: #eceef2; }
+QPushButton#winbtn:pressed { background: #17181c; }
+QPushButton#winbtnClose:hover { background: #3a2225; color: #ff9b92; }
+QPushButton#winbtnClose:pressed { background: #2b1a1d; }
 QWidget#prefs {
-    background: #0b0d11; border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 18px;
+    background: #17181c; border: 1px solid #3a3e47;
+    border-radius: 10px;
 }
-QLabel#prefsTitle { color: #eef1f6; font-family: "Segoe UI"; font-size: 15px; font-weight: 600; }
-QLabel#pageTitle { color: #eef1f6; font-family: "Segoe UI"; font-size: 19px; font-weight: 600; }
-QLabel#section { color: #6f7789; font-family: "Segoe UI"; font-size: 11px; font-weight: 600; }
-QLabel#rowLabel { color: #c3cad8; font-family: "Segoe UI"; font-size: 12px; }
-QLabel#rowValue { color: #6f7789; font-family: "Segoe UI"; font-size: 11px; }
+QLabel#prefsTitle { color: #eceef2; font-family: "Segoe UI"; font-size: 14px; font-weight: 600; }
+QLabel#pageTitle { color: #eceef2; font-family: "Segoe UI"; font-size: 22px; font-weight: 650; }
+QLabel#section { color: #6b717d; font-family: "Segoe UI"; font-size: 10.5px; font-weight: 600; }
+QLabel#rowLabel { color: #eceef2; font-family: "Segoe UI"; font-size: 13px; }
+QLabel#rowValue { color: #9aa0ac; font-family: "Segoe UI"; font-size: 11.5px; }
 QLabel#keycap {
-    color: #c3cad8; background: #14181f; border: 1px solid #222835;
-    border-radius: 7px; padding: 3px 8px;
+    color: #9aa0ac; background: #1d1f24; border: 1px solid #3a3e47;
+    border-radius: 4px; padding: 3px 8px;
     font-family: "Consolas"; font-size: 11px;
 }
-QLabel#path { color: #79829a; font-family: "Segoe UI"; font-size: 11px; }
-QLabel#aboutName { color: #eef1f6; font-family: "Segoe UI"; font-size: 20px; font-weight: 600; }
-QLabel#aboutText { color: #aab2c4; font-family: "Segoe UI"; font-size: 12px; }
+QLabel#path { color: #9aa0ac; font-family: "Segoe UI"; font-size: 11.5px; }
+QLabel#aboutName { color: #eceef2; font-family: "Segoe UI"; font-size: 20px; font-weight: 650; }
+QLabel#aboutText { color: #9aa0ac; font-family: "Segoe UI"; font-size: 12px; }
 QListWidget#nav {
     background: transparent; border: none;
-    font-family: "Segoe UI"; font-size: 12px; outline: none;
+    font-family: "Segoe UI"; font-size: 13px; outline: none;
 }
-QListWidget#nav::item { color: #aab2c4; padding: 10px 14px; border-radius: 10px; }
-QListWidget#nav::item:hover { background: #14181f; color: #eef1f6; }
-QListWidget#nav::item:selected { background: #1a1f29; color: #eef1f6; }
-QFrame#navline { background: #222835; border: none; }
+QListWidget#nav::item { color: #9aa0ac; padding: 9px 12px; border-radius: 6px; }
+QListWidget#nav::item:hover { background: #1d1f24; color: #eceef2; }
+QListWidget#nav::item:selected {
+    background: #1d1f24; color: #eceef2; border-left: 2px solid #e05a4f;
+}
+QFrame#navline { background: #2b2e35; border: none; }
 QPushButton#setOpen, QPushButton#mobileBtn {
-    color: #c3cad8; background: #14181f; border: 1px solid #222835;
-    border-radius: 10px; padding: 6px 14px;
-    font-family: "Segoe UI"; font-size: 11px;
+    color: #eceef2; background: #1d1f24; border: 1px solid #2b2e35;
+    border-radius: 6px; padding: 6px 14px;
+    font-family: "Segoe UI"; font-size: 12px;
 }
 QPushButton#setOpen:hover, QPushButton#mobileBtn:hover {
-    background: #1a1f29; border-color: #2b3342;
+    background: #23262d; border-color: #3a3e47;
 }
 QPushButton#prefsClose {
-    background: transparent; border: none; border-radius: 10px;
+    background: transparent; border: none; border-radius: 6px;
 }
-QPushButton#prefsClose:hover { background: #1a1f29; }
+QPushButton#prefsClose:hover { background: #1d1f24; }
 QSlider::groove:horizontal {
-    height: 4px; background: #1a1f28; border-radius: 2px;
+    height: 4px; background: #2b2e35; border-radius: 2px;
 }
-QSlider::sub-page:horizontal { background: #3a4354; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: #e05a4f; border-radius: 2px; }
 QSlider::handle:horizontal {
-    background: #e6e9f0; width: 12px; margin: -5px 0; border-radius: 6px;
+    background: #eceef2; width: 12px; margin: -4px 0; border-radius: 6px;
 }
 QSlider::handle:horizontal:hover { background: #ffffff; }
-QSlider::handle:horizontal:pressed { background: #c3cad8; }
-QPushButton#setOpen:focus, QComboBox:focus { border-color: #6f7789; }
+QSlider::handle:horizontal:pressed { background: #c8cdd6; }
+QPushButton#setOpen:focus, QComboBox:focus { border-color: #e05a4f; }
 QCheckBox {
-    color: #c3cad8; font-family: "Segoe UI"; font-size: 12px; spacing: 8px;
+    color: #eceef2; font-family: "Segoe UI"; font-size: 13px; spacing: 8px;
 }
 QCheckBox::indicator {
-    width: 16px; height: 16px; border: 1px solid #2b3342;
-    border-radius: 5px; background: #14181f;
+    width: 15px; height: 15px; border: 1px solid #3a3e47;
+    border-radius: 4px; background: #1d1f24;
 }
-QCheckBox::indicator:hover { border-color: #59647a; }
-QCheckBox::indicator:checked { background: #000000; border-color: #6f7789; }
+QCheckBox::indicator:hover { border-color: #6b717d; }
+QCheckBox::indicator:checked { background: #e05a4f; border-color: #e05a4f; }
 QComboBox {
-    color: #e6e9f0; background: #14181f; border: 1px solid #222835;
-    border-radius: 10px; padding: 5px 10px;
+    color: #eceef2; background: #1d1f24; border: 1px solid #2b2e35;
+    border-radius: 6px; padding: 5px 10px;
     font-family: "Segoe UI"; font-size: 12px;
 }
-QComboBox:hover { border-color: #2b3342; }
+QComboBox:hover { border-color: #3a3e47; }
 QComboBox::drop-down { border: none; width: 22px; }
 QComboBox QAbstractItemView {
-    background: #14181f; color: #e6e9f0; border: 1px solid #222835;
-    selection-background-color: #1a1f29; outline: none;
+    background: #1d1f24; color: #eceef2; border: 1px solid #3a3e47;
+    selection-background-color: #2b2e35; outline: none;
 }
-QMessageBox { background: #0e1117; }
-QMessageBox QLabel { color: #e6e9f0; font-family: "Segoe UI"; font-size: 12px; }
+QMessageBox { background: #17181c; }
+QMessageBox QLabel { color: #eceef2; font-family: "Segoe UI"; font-size: 12px; }
 QMessageBox QPushButton {
-    color: #c3cad8; background: #14181f; border: 1px solid #222835;
-    border-radius: 9px; padding: 6px 14px; min-width: 60px;
+    color: #eceef2; background: #1d1f24; border: 1px solid #2b2e35;
+    border-radius: 6px; padding: 6px 14px; min-width: 60px;
     font-family: "Segoe UI"; font-size: 12px;
 }
-QMessageBox QPushButton:hover { background: #1a1f29; border-color: #2b3342; }
+QMessageBox QPushButton:hover { background: #23262d; border-color: #3a3e47; }
 QPushButton#del {
     background: transparent; border: 1px solid transparent;
-    border-radius: 10px; padding: 0;
+    border-radius: 6px; padding: 0;
 }
-QPushButton#del:hover { background: #1c1216; border-color: #35202a; }
+QPushButton#del:hover { background: #1d1f24; border-color: #2b2e35; }
 QPushButton#barBtn {
-    color: #aab2c4; background: transparent; border: 1px solid transparent;
-    border-radius: 9px; padding: 4px 10px;
-    font-family: "Segoe UI"; font-size: 11px;
+    color: #9aa0ac; background: #1d1f24; border: 1px solid #2b2e35;
+    border-radius: 6px; padding: 5px 11px;
+    font-family: "Segoe UI"; font-size: 12px;
 }
 QPushButton#barBtn:hover {
-    background: #14181f; border-color: #222835; color: #eef1f6;
+    background: #23262d; border-color: #3a3e47; color: #eceef2;
 }
 QPushButton#bulkDelete {
-    color: #ff8a95; background: #1c1216; border: 1px solid #35202a;
-    border-radius: 9px; padding: 4px 12px;
-    font-family: "Segoe UI"; font-size: 11px; font-weight: 600;
+    color: #ff9b92; background: #1d1f24; border: 1px solid #2b2e35;
+    border-radius: 6px; padding: 5px 11px;
+    font-family: "Segoe UI"; font-size: 12px; font-weight: 600;
 }
-QPushButton#bulkDelete:hover { background: #2a151b; border-color: #4a2633; }
+QPushButton#bulkDelete:hover { background: #2b2024; border-color: #e05a4f; }
 QScrollArea { border: none; background: transparent; }
 QWidget#qt_scrollarea_viewport { background: transparent; }
 QScrollArea > QWidget > QWidget { background: transparent; }
 QWidget#clipHost { background: transparent; }
 QWidget#shotRow, QWidget#bufferRow, QWidget#recordRow {
-    background: transparent;
-    border: none;
+    background: #1d1f24;
+    border: 1px solid #2b2e35;
+    border-radius: 9px;
 }
 QFrame#clipFocus {
     background: transparent;
-    border: 1px solid #59647a;
-    border-radius: 16px;
+    border: 1px solid #e05a4f;
+    border-radius: 9px;
 }
 QWidget#shotWash {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 rgba(255, 216, 140, 0.11),
-        stop:0.55 rgba(255, 206, 112, 0.060),
-        stop:1 rgba(255, 232, 176, 0.090));
-    border: 1px solid rgba(255, 220, 150, 0.20);
-    border-radius: 16px;
+    background: rgba(232, 176, 75, 0.08);
+    border: 1px solid rgba(232, 176, 75, 0.28);
+    border-radius: 9px;
 }
 QWidget#bufferWash {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 rgba(200, 148, 255, 0.125),
-        stop:0.55 rgba(172, 112, 255, 0.065),
-        stop:1 rgba(224, 180, 255, 0.095));
-    border: 1px solid rgba(206, 158, 255, 0.24);
-    border-radius: 16px;
+    background: rgba(165, 143, 232, 0.08);
+    border: 1px solid rgba(165, 143, 232, 0.28);
+    border-radius: 9px;
 }
 QWidget#recordWash {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 rgba(255, 72, 72, 0.13),
-        stop:0.55 rgba(232, 40, 40, 0.06),
-        stop:1 rgba(255, 112, 112, 0.09));
-    border: 1px solid rgba(255, 96, 96, 0.23);
-    border-radius: 16px;
+    background: rgba(224, 90, 79, 0.08);
+    border: 1px solid rgba(224, 90, 79, 0.28);
+    border-radius: 9px;
 }
 QLabel#shotTag, QLabel#bufferTag, QLabel#recordTag {
-    font-family: "Segoe UI"; font-size: 11px; font-weight: 600;
-    padding: 0 9px; border-radius: 6px;
+    font-family: "Segoe UI"; font-size: 10.5px; font-weight: 600;
+    padding: 0 8px; border-radius: 4px;
+    background: rgba(18, 19, 22, 0.75); border: 1px solid #2b2e35;
 }
-QLabel#shotTag {
-    color: #ffd88c; background: rgba(255, 214, 140, 0.13);
-    border: 1px solid rgba(255, 214, 140, 0.22);
-}
-QLabel#bufferTag {
-    color: #d2a4ff; background: rgba(200, 148, 255, 0.179);
-    border: 1px solid rgba(200, 148, 255, 0.30);
-}
-QLabel#recordTag {
-    color: #ff6b6b; background: rgba(255, 64, 64, 0.179);
-    border: 1px solid rgba(255, 64, 64, 0.30);
-}
-QLabel#clipName { color: #e6e9f0; font-family: "Segoe UI"; font-size: 13px; font-weight: 600; }
-QLabel#clipMeta { color: #79829a; font-family: "Segoe UI"; font-size: 11px; }
-QLabel#emptyTitle { color: #8a93a6; font-family: "Segoe UI"; font-size: 15px; font-weight: 600; }
-QLabel#emptyHint { color: #6f7789; font-family: "Segoe UI"; font-size: 12px; }
-QLabel#version { color: #6f7789; font-family: "Segoe UI"; font-size: 11px; }
+QLabel#shotTag { color: #f2c983; }
+QLabel#bufferTag { color: #c9b8ff; }
+QLabel#recordTag { color: #ff9b92; }
+QLabel#clipName { color: #eceef2; font-family: "Segoe UI"; font-size: 12.5px; font-weight: 600; }
+QLabel#clipMeta { color: #9aa0ac; font-family: "Segoe UI"; font-size: 11.5px; }
+QLabel#emptyTitle { color: #eceef2; font-family: "Segoe UI"; font-size: 15px; font-weight: 600; }
+QLabel#emptyHint { color: #9aa0ac; font-family: "Segoe UI"; font-size: 12px; }
+QLabel#version { color: #6b717d; font-family: "Segoe UI"; font-size: 11.5px; }
 QScrollBar:vertical { background: transparent; width: 8px; }
-QScrollBar::handle:vertical { background: #262d39; border-radius: 4px; min-height: 30px; }
+QScrollBar::handle:vertical { background: #2b2e35; border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QMenu {
-    background: #14181f; color: #e6e9f0; border: 1px solid #222835;
-    border-radius: 8px; padding: 4px;
+    background: #1d1f24; color: #eceef2; border: 1px solid #3a3e47;
+    border-radius: 6px; padding: 4px;
     font-family: "Segoe UI"; font-size: 12px;
 }
-QMenu::item { padding: 6px 18px 6px 12px; border-radius: 6px; }
-QMenu::item:selected { background: #1a1f29; color: #ffffff; }
+QMenu::item { padding: 6px 18px 6px 12px; border-radius: 4px; }
+QMenu::item:selected { background: #2b2e35; color: #ffffff; }
 QDialog#trimDialog { background: #1c1c1c; }
 QFrame#trimPlayer {
     background: #1c1c1c; border: none;
@@ -314,74 +302,74 @@ QLabel#trimDur {
 QLabel#trimHint {
     color: #7a7a7a; font-family: "Segoe UI"; font-size: 10px;
 }
-QDialog#pairDialog { background: #0e1117; }
+QDialog#pairDialog { background: #17181c; }
 QListWidget#pairList {
-    background: #14181f; color: #e6e9f0; border: 1px solid #222835;
-    border-radius: 10px; padding: 4px; outline: none;
+    background: #1d1f24; color: #eceef2; border: 1px solid #2b2e35;
+    border-radius: 6px; padding: 4px; outline: none;
     font-family: "Segoe UI"; font-size: 12px;
 }
-QListWidget#pairList::item { padding: 7px 8px; border-radius: 7px; }
-QListWidget#pairList::item:selected { background: #1a1f29; color: #eef1f6; }
+QListWidget#pairList::item { padding: 7px 8px; border-radius: 4px; }
+QListWidget#pairList::item:selected { background: #2b2e35; color: #eceef2; }
 QLineEdit#pairInput {
-    color: #eef1f6; background: #14181f; border: 1px solid #222835;
-    border-radius: 10px; padding: 7px 10px;
+    color: #eceef2; background: #1d1f24; border: 1px solid #2b2e35;
+    border-radius: 6px; padding: 7px 10px;
     font-family: "Segoe UI"; font-size: 12px;
     selection-background-color: #2f5d9e;
 }
-QLineEdit#pairInput:focus { border-color: #6f7789; }
+QLineEdit#pairInput:focus { border-color: #e05a4f; }
 QLabel#pairError {
-    color: #ff8a95; font-family: "Segoe UI"; font-size: 11px;
+    color: #ff9b92; font-family: "Segoe UI"; font-size: 11px;
 }
-QDialog#transferDialog { background: #0e1117; }
+QDialog#transferDialog { background: #17181c; }
 QLabel#transferFile {
-    color: #c3cad8; font-family: "Segoe UI"; font-size: 12px;
+    color: #eceef2; font-family: "Segoe UI"; font-size: 12px;
 }
 QLabel#transferPercent {
-    color: #eef1f6; font-family: "Segoe UI"; font-size: 28px;
-    font-weight: 600;
+    color: #eceef2; font-family: "Segoe UI"; font-size: 28px;
+    font-weight: 650;
 }
 QLabel#transferMeta {
-    color: #6f7789; font-family: "Segoe UI"; font-size: 11px;
+    color: #9aa0ac; font-family: "Segoe UI"; font-size: 11px;
 }
 QProgressBar#transferBar {
-    background: #1b202a; border: none; border-radius: 3px;
+    background: #2b2e35; border: none; border-radius: 3px;
 }
 QProgressBar#transferBar::chunk {
     background: #2f80ed; border-radius: 3px;
 }
 QPushButton#updateBtn {
-    color: #180a0c; background: #f2555a; border: none;
-    border-radius: 8px; padding: 4px 12px;
-    font-family: "Segoe UI"; font-size: 11px; font-weight: 600;
+    color: #ff9b92; background: #1d1f24; border: 1px solid #e05a4f;
+    border-radius: 6px; padding: 4px 12px;
+    font-family: "Segoe UI"; font-size: 11.5px; font-weight: 600;
 }
-QPushButton#updateBtn:hover { background: #ff6b70; }
-QPushButton#updateBtn:pressed { background: #d9484d; }
-QPushButton#updateBtn:disabled { background: #2a1a1d; color: #8a6a6e; }
-QPushButton#updateBtn:focus { border: 1px solid #ffb3b8; }
-QDialog#updateDialog { background: #0e1117; }
+QPushButton#updateBtn:hover { background: #2b2024; }
+QPushButton#updateBtn:pressed { background: #3a2428; }
+QPushButton#updateBtn:disabled { background: #1d1f24; color: #6b717d; border-color: #2b2e35; }
+QPushButton#updateBtn:focus { border-color: #ffb3aa; }
+QDialog#updateDialog { background: #17181c; }
 QLabel#updateStatus {
-    color: #c3cad8; font-family: "Segoe UI"; font-size: 12px;
+    color: #eceef2; font-family: "Segoe UI"; font-size: 12px;
 }
 QLabel#updatePercent {
-    color: #eef1f6; font-family: "Segoe UI"; font-size: 28px;
-    font-weight: 600;
+    color: #eceef2; font-family: "Segoe UI"; font-size: 28px;
+    font-weight: 650;
 }
 QLabel#updateError {
-    color: #ff8a95; font-family: "Segoe UI"; font-size: 12px;
+    color: #ff9b92; font-family: "Segoe UI"; font-size: 12px;
 }
 QProgressBar#updateBar {
-    background: #1b202a; border: none; border-radius: 3px;
+    background: #2b2e35; border: none; border-radius: 3px;
 }
 QProgressBar#updateBar::chunk {
-    background: #f2555a; border-radius: 3px;
+    background: #e05a4f; border-radius: 3px;
 }
 QPushButton#updateCancel {
-    color: #c3cad8; background: #14181f; border: 1px solid #222835;
-    border-radius: 9px; padding: 6px 14px;
+    color: #eceef2; background: #1d1f24; border: 1px solid #2b2e35;
+    border-radius: 6px; padding: 6px 14px;
     font-family: "Segoe UI"; font-size: 12px;
 }
-QPushButton#updateCancel:hover { background: #1a1f29; border-color: #2b3342; }
-QPushButton#updateCancel:disabled { color: #59647a; }
+QPushButton#updateCancel:hover { background: #23262d; border-color: #3a3e47; }
+QPushButton#updateCancel:disabled { color: #6b717d; }
 """
 
 
@@ -1195,20 +1183,20 @@ def noise_pixmap(size=192):
 
 
 class Panel(QWidget):
-    """Root surface: the translucent stylesheet background plus faint grain."""
+    """Root surface: flat dark canvas with optional faint grain."""
 
     def __init__(self):
         super().__init__()
         self.setObjectName("root")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self._grain = None
-        self.grain = True
+        self.grain = False
 
     def set_alpha(self, percent):
+        # Opacity is now a flat surface; keep the slot for settings compatibility.
         self.setStyleSheet(
-            f"QWidget#root {{ background: rgba(11, 13, 17, {percent / 100:.2f});"
-            " border: 1px solid rgba(255, 255, 255, 0.10);"
-            " border-radius: 18px; }")
+            "QWidget#root { background: #17181c;"
+            " border: 1px solid #2b2e35; border-radius: 10px; }")
 
     def set_grain(self, on):
         self.grain = on
@@ -1223,7 +1211,7 @@ class Panel(QWidget):
         p = QPainter(self)
         path = QPainterPath()
         path.addRoundedRect(QRectF(1, 1, self.width() - 2, self.height() - 2),
-                            17, 17)
+                            9, 9)
         p.setClipPath(path)
         p.drawTiledPixmap(0, 0, self.width(), self.height(), self._grain)
         p.end()
@@ -4226,10 +4214,10 @@ class Studio(QMainWindow):
         root.setMouseTracking(True)
         self.setMouseTracking(True)
         root.set_alpha(opacity_percent(self.settings.value("opacity", 95)))
-        root.set_grain(self.settings.value("grain", True, bool))
+        root.set_grain(self.settings.value("grain", False, bool))
         outer = QVBoxLayout(root)
-        outer.setContentsMargins(24, 22, 24, 20)
-        outer.setSpacing(18)
+        outer.setContentsMargins(22, 18, 22, 16)
+        outer.setSpacing(14)
 
         header = Header(self)
         head = QHBoxLayout(header)
@@ -4237,8 +4225,11 @@ class Studio(QMainWindow):
         head.setSpacing(11)
         title = QLabel("Fragloop")
         title.setObjectName("title")
-        head.addWidget(Logo(30))
+        ver_tag = QLabel(APP_VERSION)
+        ver_tag.setObjectName("versionTag")
+        head.addWidget(Logo(28))
         head.addWidget(title)
+        head.addWidget(ver_tag)
         head.addStretch(1)
         gear = QPushButton()
         gear.setObjectName("winbtn")
@@ -4332,6 +4323,10 @@ class Studio(QMainWindow):
 
         foot = QHBoxLayout()
         foot.setSpacing(10)
+        self.storage_text = QLabel()
+        self.storage_text.setObjectName("storageText")
+        foot.addWidget(self.storage_text)
+        foot.addStretch(1)
         self.update_btn = QPushButton("Update now")
         self.update_btn.setObjectName("updateBtn")
         self.update_btn.setCursor(Qt.PointingHandCursor)
@@ -4339,7 +4334,6 @@ class Studio(QMainWindow):
         self.update_btn.setToolTip("Check for updates")
         self.update_btn.clicked.connect(self.start_update)
         foot.addWidget(self.update_btn)
-        foot.addStretch(1)
         ver = QLabel(f"v{APP_VERSION} - By Shaan Katoch")
         ver.setObjectName("version")
         foot.addWidget(ver)
@@ -4985,8 +4979,10 @@ class Studio(QMainWindow):
                 total = 0
             self.count.setText(f"{len(files)} item{'s' if len(files) != 1 else ''}"
                                f"  ·  {size_text(total)}")
+            self.storage_text.setText(f"{size_text(total)} in clips")
         else:
             self.count.setText("")
+            self.storage_text.setText("")
         self._update_selection_ui()
 
     def check_updates(self):
