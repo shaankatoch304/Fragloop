@@ -1,7 +1,7 @@
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 2, 0, 0),
-    prodvers=(1, 2, 0, 0),
+    filevers=(1, 2, 1, 0),
+    prodvers=(1, 2, 1, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -14,12 +14,12 @@ VSVersionInfo(
       StringTable('040904B0', [
         StringStruct('CompanyName', 'Shaan Katoch'),
         StringStruct('FileDescription', 'Fragloop game clip recorder'),
-        StringStruct('FileVersion', '1.2.0'),
+        StringStruct('FileVersion', '1.2.1'),
         StringStruct('InternalName', 'Fragloop'),
         StringStruct('LegalCopyright', 'Copyright (c) 2026 Shaan Katoch'),
         StringStruct('OriginalFilename', 'Fragloop.exe'),
         StringStruct('ProductName', 'Fragloop'),
-        StringStruct('ProductVersion', '1.2.0')
+        StringStruct('ProductVersion', '1.2.1')
       ])
     ]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])

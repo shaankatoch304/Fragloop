@@ -1,11 +1,18 @@
 # Changelog
 
+## 1.2.1 - 2026-12-26
+
+- **Update now** is always visible in the footer. Clicking it checks GitHub
+  Releases immediately: if a newer desktop build exists it starts the update;
+  otherwise a small "You're up to date" window says there are no updates for
+  now. If the check fails, the reason is shown instead of hiding the button.
+
 ## 1.2.0 - 2026-12-26
 
 - In-app updates on Windows: Fragloop Studio checks GitHub Releases at launch
-  and every six hours, ignoring mobile-only and pre-release tags. When a newer
-  desktop build exists, an **Update now** button appears in the footer. One
-  click shows a download/install window, downloads the installer over HTTPS,
+  and every six hours, ignoring mobile-only and pre-release tags. A newer
+  desktop build shows **Update now** in the footer. One click shows a
+  download/install window, downloads the installer over HTTPS,
   verifies it against the published SHA-256 checksum (API digest with
   `SHA256SUMS.txt` fallback), then closes Fragloop, installs silently in place,
   cleans up and relaunches the new version. Settings, phone pairing and clips

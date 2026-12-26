@@ -19,17 +19,19 @@ and `Alt+F` saves a PNG screenshot.
 
 Prebuilt Windows builds are on the [Releases](https://github.com/shaankatoch304/Fragloop/releases) page.
 
-- **Setup (recommended)** - `Fragloop-1.2.0-win64-setup.exe`: per-user install,
+- **Setup (recommended)** - `Fragloop-1.2.1-win64-setup.exe`: per-user install,
   Start menu shortcut, optional autostart.
-- **Portable** - `Fragloop-1.2.0-win64-portable.zip`: extract anywhere and run
+- **Portable** - `Fragloop-1.2.1-win64-portable.zip`: extract anywhere and run
   `Fragloop.exe`.
 - **Checksums** — `SHA256SUMS.txt` lists the hashes of both builds.
 
-**In-app updates:** Fragloop Studio checks GitHub Releases at launch and every
-six hours. When a newer desktop build is out, an **Update now** button appears
-in the footer. One click downloads the installer over HTTPS, checks its
-SHA-256, closes Fragloop, installs over the previous version, removes the old
-version's files and restarts. Clips, settings and phone pairing are kept.
+**In-app updates:** **Update now** sits in the footer at all times. Fragloop
+Studio also checks GitHub Releases at launch and every six hours. Clicking
+**Update now** checks immediately: if a newer desktop build is out, a window
+shows progress while it downloads the installer over HTTPS, checks its SHA-256,
+closes Fragloop, installs over the previous version, removes the old version's
+files and restarts. Otherwise it says you're up to date. Clips, settings and
+phone pairing are kept.
 
 The builds are unsigned, so SmartScreen may show "Windows protected your PC".
 Choose **More info → Run anyway**.
@@ -104,10 +106,11 @@ cleanup.
   Filmstrips are built in the background when clips appear, so the editor opens
   ready. Each range is re-encoded at the source bitrate, so the cut starts
   exactly on the chosen frame instead of the previous keyframe.
-- **In-app updates** — checks GitHub Releases for newer desktop builds; when
-  one is available, **Update now** in the footer downloads, verifies and
-  installs it in place, cleans up the previous version's files and restarts
-  Fragloop without touching clips, settings or phone pairing.
+- **In-app updates** — **Update now** in the footer checks GitHub Releases
+  immediately; when a newer desktop build is available it downloads, verifies
+  and installs it in place, cleans up the previous version's files and restarts
+  Fragloop without touching clips, settings or phone pairing. When already
+  current it shows that there are no updates for now.
 - **Native window and tray** — a frameless, translucent clip library with
   thumbnails, clip count and total size, a preferences window for appearance,
   recording, clips and storage, and hotkeys that work while a game has focus.

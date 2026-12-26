@@ -7281,6 +7281,25 @@ def test_update_dialog(root):
     dialog.close()
     app.processEvents()
     check(not dialog.isVisible(), "error dialog did not close")
+    dialog.show()
+    dialog.set_up_to_date("1.2.0")
+    check(dialog.heading.text() == "You're up to date"
+          and "No updates for now" in dialog.status.text()
+          and dialog.cancel_btn.text() == "Close"
+          and dialog.bar.isHidden() and dialog.percent.isHidden(),
+          f"up-to-date state {dialog.heading.text()} {dialog.status.text()}")
+    dialog.close()
+    app.processEvents()
+    check(not dialog.isVisible(), "up-to-date dialog did not close on X")
+    dialog.show()
+    dialog.set_check_error("offline")
+    check(dialog.heading.text() == "Couldn't check for updates"
+          and dialog.error.text() == "offline"
+          and dialog.cancel_btn.text() == "Close",
+          f"check error state {dialog.heading.text()} {dialog.error.text()}")
+    dialog.cancel_btn.click()
+    app.processEvents()
+    check(not dialog.isVisible(), "check error dialog did not close")
     dialog.deleteLater()
     host.deleteLater()
     app.processEvents()
@@ -7313,8 +7332,11 @@ def test_update_ui_state(root):
         def hide(self):
             self.visible = False
 
-    fake = SimpleNamespace(_update_checking=True, _update_busy=False,
-                           _update_release=None, update_btn=FakeButton())
+    messages = []
+    fake = SimpleNamespace(_update_checking=True, _update_manual=False,
+                           _update_busy=False, _update_release=None,
+                           update_btn=FakeButton())
+    fake.update_btn.visible = True
     release = {"version": "1.3.0",
                "filename": "Fragloop-1.3.0-win64-setup.exe"}
     studio.Studio._on_update_checked(fake, {"release": release})
@@ -7327,9 +7349,54 @@ def test_update_ui_state(root):
           f"available state {fake.update_btn.tooltip!r} "
           f"{fake.update_btn.name!r}")
     fake._update_checking = True
-    studio.Studio._on_update_checked(fake, {"release": None})
-    check(not fake.update_btn.visible and fake._update_release is None,
-          "up-to-date button still visible")
+    studio.Studio._on_update_checked(fake, {"release": None, "error": ""})
+    check(fake.update_btn.visible and fake.update_btn.label == "Update now"
+          and fake.update_btn.tooltip == "Check for updates"
+          and fake.update_btn.name == "Check for updates"
+          and fake._update_release is None,
+          f"up-to-date button {fake.update_btn.visible} "
+          f"{fake.update_btn.tooltip!r} {fake.update_btn.name!r}")
+
+    # Clicking Update now when current checks and reports the result.
+    fake._show_update_message = lambda error="": messages.append(error)
+    fake._update_checking = True
+    fake._update_manual = True
+    fake.update_btn.setEnabled(False)
+    fake.update_btn.setText("Checking…")
+    studio.Studio._on_update_checked(fake, {"release": None, "error": ""})
+    check(messages == [""] and fake.update_btn.enabled
+          and fake.update_btn.label == "Update now"
+          and not fake._update_manual,
+          f"manual up-to-date {messages!r} {fake.update_btn.label!r}")
+    fake._update_checking = True
+    fake._update_manual = True
+    studio.Studio._on_update_checked(fake, {"release": None,
+                                            "error": "GitHub returned HTTP 403."})
+    check(messages[-1] == "GitHub returned HTTP 403."
+          and fake.update_btn.enabled,
+          f"manual check error {messages!r}")
+
+    began = []
+    fake._begin_update = lambda found: began.append(found)
+    fake._update_checking = True
+    fake._update_manual = True
+    studio.Studio._on_update_checked(fake, {"release": release})
+    check(began == [release] and fake._update_release == release
+          and fake.update_btn.enabled,
+          f"manual found release {began!r}")
+
+    clicks = []
+    idle = SimpleNamespace(_update_busy=False, _update_manual=False,
+                           _update_release=None, _update_checking=False,
+                           update_btn=FakeButton(),
+                           check_updates=lambda: clicks.append("check"))
+    studio.Studio.start_update(idle)
+    check(clicks == ["check"] and idle._update_manual
+          and not idle.update_btn.enabled
+          and idle.update_btn.label == "Checking…",
+          f"start update check {clicks!r} {idle.update_btn.label!r}")
+    studio.Studio.start_update(idle)
+    check(clicks == ["check"], "duplicate update click started another check")
 
     class DummyDialog:
         def __init__(self):

@@ -54,7 +54,7 @@ BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 THUMB_W, THUMB_H = 148, 84
 STRIP_FRAMES = 12
 STRIP_WIDTH = 260
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.1"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
@@ -3665,12 +3665,38 @@ class UpdateDialog(QDialog):
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.setText("Cancelling…")
 
+    def set_up_to_date(self, version):
+        self.state = "message"
+        self.setWindowTitle("Fragloop updates")
+        self.heading.setText("You're up to date")
+        self.status.setText(f"Fragloop {version} is the latest version. "
+                            "No updates for now.")
+        self.bar.hide()
+        self.percent.hide()
+        self.error.hide()
+        self.cancel_btn.setText("Close")
+        self.cancel_btn.setEnabled(True)
+        self.cancel_btn.show()
+
+    def set_check_error(self, message):
+        self.state = "message"
+        self.setWindowTitle("Fragloop updates")
+        self.heading.setText("Couldn't check for updates")
+        self.status.setText("Check your internet connection and try again.")
+        self.error.setText(str(message or "GitHub could not be reached."))
+        self.error.show()
+        self.bar.hide()
+        self.percent.hide()
+        self.cancel_btn.setText("Close")
+        self.cancel_btn.setEnabled(True)
+        self.cancel_btn.show()
+
     def _on_button(self):
         if self.state == "downloading":
             if self.cancel_btn.isEnabled():
                 self.set_cancelling()
                 self.cancel_requested.emit()
-        elif self.state == "error":
+        elif self.state in ("error", "message"):
             self.accept()
 
     def closeEvent(self, event):
@@ -4141,6 +4167,7 @@ class Studio(QMainWindow):
         self._update_release = None
         self._update_busy = False
         self._update_checking = False
+        self._update_manual = False
         self._update_cancelled = False
         self._update_dialog = None
         self.settings = QSettings("Fragloop", "Studio")
@@ -4308,10 +4335,9 @@ class Studio(QMainWindow):
         self.update_btn = QPushButton("Update now")
         self.update_btn.setObjectName("updateBtn")
         self.update_btn.setCursor(Qt.PointingHandCursor)
-        self.update_btn.setAccessibleName("Update now")
-        self.update_btn.setToolTip("Download and install the latest version")
+        self.update_btn.setAccessibleName("Check for updates")
+        self.update_btn.setToolTip("Check for updates")
         self.update_btn.clicked.connect(self.start_update)
-        self.update_btn.hide()
         foot.addWidget(self.update_btn)
         foot.addStretch(1)
         ver = QLabel(f"v{APP_VERSION} - By Shaan Katoch")
@@ -4971,33 +4997,54 @@ class Studio(QMainWindow):
         threading.Thread(target=self._check_update_worker, daemon=True).start()
 
     def _check_update_worker(self):
+        release = None
+        error = ""
         try:
             release = updater.check(APP_VERSION)
-        except Exception:
-            release = None
-        self.update_checked.emit({"release": release})
+        except Exception as exc:
+            error = str(exc) or "GitHub could not be reached."
+        self.update_checked.emit({"release": release, "error": error})
 
     def _on_update_checked(self, info):
         self._update_checking = False
-        release = info.get("release") if isinstance(info, dict) else None
+        info = info if isinstance(info, dict) else {}
+        release = info.get("release")
+        error = str(info.get("error") or "")
+        manual = self._update_manual
+        self._update_manual = False
         if self._update_busy:
             return
+        self._update_release = release if release else None
+        self.update_btn.setEnabled(True)
+        self.update_btn.setText("Update now")
         if release:
             version = str(release.get("version") or "")
-            self._update_release = release
-            self.update_btn.setText("Update now")
             self.update_btn.setToolTip(f"Download and install Fragloop {version}")
             self.update_btn.setAccessibleName(f"Update Fragloop to {version}")
-            self.update_btn.setEnabled(True)
-            self.update_btn.show()
         else:
-            self._update_release = None
-            self.update_btn.hide()
+            self.update_btn.setToolTip("Check for updates")
+            self.update_btn.setAccessibleName("Check for updates")
+        if not manual:
+            return
+        if release:
+            self._begin_update(release)
+        else:
+            self._show_update_message(error)
 
     def start_update(self):
-        release = self._update_release
-        if not release or self._update_busy:
+        if self._update_busy or self._update_manual:
             return
+        release = self._update_release
+        if release:
+            self._begin_update(release)
+            return
+        self._update_manual = True
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText("Checking…")
+        if not self._update_checking:
+            self.check_updates()
+
+    def _begin_update(self, release):
         self._update_busy = True
         self._update_cancelled = False
         self.update_btn.setEnabled(False)
@@ -5009,6 +5056,17 @@ class Studio(QMainWindow):
         dialog.show()
         threading.Thread(target=self._update_worker, args=(release,),
                          daemon=True).start()
+
+    def _show_update_message(self, error=""):
+        self._dismiss_update_dialog()
+        dialog = UpdateDialog(self, APP_VERSION)
+        dialog.finished.connect(self._dismiss_update_dialog)
+        if error:
+            dialog.set_check_error(error)
+        else:
+            dialog.set_up_to_date(APP_VERSION)
+        self._update_dialog = dialog
+        dialog.show()
 
     def cancel_update(self):
         if not self._update_busy or self._update_cancelled:
