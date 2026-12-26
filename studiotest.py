@@ -7210,7 +7210,7 @@ def test_updater_helper_and_cleanup(root):
     text = script.read_text(encoding="utf-8-sig")
     check("'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'" in text,
           "silent installer flags missing")
-    check(str(installer) in text and str(app_dir.resolve()) in text
+    check(str(installer.resolve()) in text and str(app_dir.resolve()) in text
           and "$WaitPid = 1234" in text, "helper paths/pid missing")
     check("'Fragloop.exe.old', 'Fragloop.exe.prev'" in text,
           "helper cleanup list missing")
