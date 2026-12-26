@@ -1,7 +1,7 @@
 ; Fragloop installer (Inno Setup 6)
 
 #define MyAppName "Fragloop"
-#define MyAppVersion "1.2.2"
+#define MyAppVersion "1.2.3"
 #define MyAppPublisher "Shaan Katoch"
 #define MyAppExeName "Fragloop.exe"
 
@@ -11,7 +11,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-VersionInfoVersion=1.2.2.0
+VersionInfoVersion=1.2.3.0
 DefaultDirName={localappdata}\Programs\Fragloop
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes

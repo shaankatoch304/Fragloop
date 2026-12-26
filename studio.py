@@ -31,7 +31,7 @@ from PySide6.QtGui import (QColor, QCursor, QDrag, QGuiApplication, QIcon,
                            QPainterPath, QPen, QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox,
                                QComboBox, QDialog,
-                               QFrame, QGraphicsOpacityEffect, QHBoxLayout,
+                               QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout,
                                QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox,
                                QProgressBar, QPushButton, QScrollArea,
@@ -54,7 +54,7 @@ BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 THUMB_W, THUMB_H = 148, 84
 STRIP_FRAMES = 12
 STRIP_WIDTH = 260
-APP_VERSION = "1.2.2"
+APP_VERSION = "1.2.3"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
@@ -219,8 +219,27 @@ QLabel#shotTag, QLabel#bufferTag, QLabel#recordTag {
 QLabel#shotTag { color: #f2c983; }
 QLabel#bufferTag { color: #c9b8ff; }
 QLabel#recordTag { color: #ff9b92; }
+QWidget#clipThumbBox { background: #121316; border: none; border-radius: 9px; }
+QLabel#clipLen {
+    color: #eceef2; background: rgba(18, 19, 22, 0.75);
+    border: 1px solid #2b2e35; border-radius: 4px;
+    font-family: "Consolas"; font-size: 10px;
+}
+QWidget#clipFoot { background: transparent; border: none; }
 QLabel#clipName { color: #eceef2; font-family: "Segoe UI"; font-size: 12.5px; font-weight: 600; }
 QLabel#clipMeta { color: #9aa0ac; font-family: "Segoe UI"; font-size: 11.5px; }
+QPushButton#tabBtn {
+    color: #9aa0ac; background: transparent; border: none;
+    border-bottom: 2px solid transparent; border-radius: 0;
+    padding: 0 13px; font-family: "Segoe UI"; font-size: 13px;
+}
+QPushButton#tabBtn:hover { color: #eceef2; }
+QPushButton#tabBtn:checked { color: #eceef2; border-bottom-color: #e05a4f; }
+QProgressBar#storageBar {
+    background: #2b2e35; border: none; border-radius: 2px; max-height: 4px;
+}
+QProgressBar#storageBar::chunk { background: #e05a4f; border-radius: 2px; }
+QLabel#phoneStatus { color: #9aa0ac; font-family: "Segoe UI"; font-size: 11.5px; }
 QLabel#emptyTitle { color: #eceef2; font-family: "Segoe UI"; font-size: 15px; font-weight: 600; }
 QLabel#emptyHint { color: #9aa0ac; font-family: "Segoe UI"; font-size: 12px; }
 QLabel#version { color: #6b717d; font-family: "Segoe UI"; font-size: 11.5px; }
@@ -3721,7 +3740,7 @@ class ClipRow(QWidget):
         self.setObjectName("shotRow" if self.shot else
                             "bufferRow" if self.buffer else "recordRow")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setFixedHeight(THUMB_H + 20)
+        self.setFixedHeight(THUMB_H + 58)
         self.setCursor(Qt.ArrowCursor if self.pending
                        else Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.NoFocus if self.pending else Qt.StrongFocus)
@@ -3731,6 +3750,8 @@ class ClipRow(QWidget):
         self._hover = 0.0
         self._press = 0.0
         self._lift = 0
+        self._image = None
+        self._pix = None
         self._wash = QWidget(self)
         self._wash.setObjectName("shotWash" if self.shot else
                                  "bufferWash" if self.buffer else "recordWash")
@@ -3750,12 +3771,26 @@ class ClipRow(QWidget):
         self._press_anim.setEndValue(1.0)
         self._press_anim.valueChanged.connect(self._press_tick)
 
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 10, 14, 10)
-        lay.setSpacing(14)
-        self._lay = lay
+        # Card: 16:9 thumbnail on top, filename and meta underneath.
+        self._lay = QVBoxLayout(self)
+        self._lay.setContentsMargins(8, 10, 8, 10)
+        self._lay.setSpacing(0)
 
-        self.check = Check()
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.setMinimumWidth(210)
+        self._thumb_box = QWidget(self)
+        self._thumb_box.setObjectName("clipThumbBox")
+        self._thumb_box.setFixedHeight(THUMB_H)
+        self._thumb_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._lay.addWidget(self._thumb_box)
+
+        thumb = QLabel(self._thumb_box)
+        thumb.setObjectName("clipThumb")
+        thumb.setStyleSheet("background: #121316;")
+        thumb.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._thumb = thumb
+
+        self.check = Check(self._thumb_box)
         self.check.setFixedSize(18, 18)
         self.check.setChecked(selected and not self.pending)
         self.check.setCursor(Qt.PointingHandCursor)
@@ -3768,56 +3803,26 @@ class ClipRow(QWidget):
         if self.pending:
             self.check.setEnabled(False)
             self.check.setToolTip("Available when the save finishes")
-        lay.addWidget(self.check, 0, Qt.AlignVCenter)
 
-        thumb = QLabel()
-        thumb.setObjectName("clipThumb")
-        thumb.setFixedSize(THUMB_W, THUMB_H)
-        thumb.setStyleSheet("background: #11151c; border: 1px solid #1c2230;"
-                            " border-radius: 12px;")
-        thumb.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self._thumb = thumb
-        lay.addWidget(thumb)
-
-        text = QVBoxLayout()
-        text.setSpacing(4)
-        name = QLabel(stem)
-        name.setObjectName("clipName")
-        # A filename is untrusted text; never let it render as rich text.
-        name.setTextFormat(Qt.PlainText)
-        name.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        meta = QLabel()
-        meta.setObjectName("clipMeta")
-        meta.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         st = path.stat()
         when = when_text(st.st_mtime)
         size = size_text(st.st_size)
         label = ("Screenshot" if self.shot else
                  "Replay" if self.buffer else "Recording")
-        self._meta = meta
-        self._label = label
-        self._size = size
-        self._when = when
-        if self.pending:
-            meta.setText(f"{label}  ·  Saving…")
-        elif self.shot:
-            meta.setText(f"Screenshot  ·  {size}  ·  {when}")
-        elif self.buffer:
-            meta.setText(f"Replay  ·  {size}  ·  {when}")
-        else:
-            meta.setText(f"Recording  ·  {size}  ·  {when}")
-        text.addStretch(1)
-        text.addWidget(name)
-        text.addWidget(meta)
-        text.addStretch(1)
-        lay.addLayout(text, 1)
-
-        tag = QLabel(label)
+        tag = QLabel(label, self._thumb_box)
         tag.setObjectName("shotTag" if self.shot else
                           "bufferTag" if self.buffer else "recordTag")
         tag.setFixedHeight(24)
         tag.setAlignment(Qt.AlignCenter)
         tag.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._tag = tag
+
+        self._len = QLabel("PNG" if self.shot else "--:--", self._thumb_box)
+        self._len.setObjectName("clipLen")
+        self._len.setFixedHeight(24)
+        self._len.setAlignment(Qt.AlignCenter)
+        self._len.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+
         if self.pending:
             self.setToolTip(f"{label}  ·  saving, please wait")
             self.setAccessibleName(f"{label}: {stem}")
@@ -3830,14 +3835,45 @@ class ClipRow(QWidget):
             self.setAccessibleDescription(
                 f"{size}  ·  saved {when}  ·  drag to share, "
                 "Enter or Space to open, Delete to remove")
-        lay.addWidget(tag, 0, Qt.AlignTop)
-        lay.addSpacing(2)
+
+        foot = QWidget(self)
+        foot.setObjectName("clipFoot")
+        foot_lay = QHBoxLayout(foot)
+        foot_lay.setContentsMargins(4, 8, 2, 0)
+        foot_lay.setSpacing(6)
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        name = QLabel(stem)
+        name.setObjectName("clipName")
+        # A filename is untrusted text; never let it render as rich text.
+        name.setTextFormat(Qt.PlainText)
+        name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        name.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        meta = QLabel()
+        meta.setObjectName("clipMeta")
+        meta.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        meta.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._meta = meta
+        self._label = label
+        self._size = size
+        self._when = when
+        if self.pending:
+            meta.setText(f"{label}  ·  Saving…")
+        elif self.shot:
+            meta.setText(f"Screenshot  ·  {size}  ·  {when}")
+        elif self.buffer:
+            meta.setText(f"Replay  ·  {size}  ·  {when}")
+        else:
+            meta.setText(f"Recording  ·  {size}  ·  {when}")
+        text.addWidget(name)
+        text.addWidget(meta)
+        foot_lay.addLayout(text, 1)
 
         remove = QPushButton()
         remove.setObjectName("del")
         remove.setIcon(trash_icon())
         remove.setIconSize(QSize(18, 18))
-        remove.setFixedSize(34, 30)
+        remove.setFixedSize(30, 28)
         remove.setCursor(Qt.PointingHandCursor)
         remove.setToolTip("Delete screenshot (moves it to the Recycle Bin)"
                           if self.shot else
@@ -3848,7 +3884,8 @@ class ClipRow(QWidget):
         if self.pending:
             remove.setEnabled(False)
             remove.setToolTip("Available when the save finishes")
-        lay.addWidget(remove)
+        foot_lay.addWidget(remove)
+        self._lay.addWidget(foot, 1)
         self._wash.lower()
         self._focus_ring = QFrame(self)
         self._focus_ring.setObjectName("clipFocus")
@@ -3862,29 +3899,40 @@ class ClipRow(QWidget):
             if not self.shot:
                 strip_cache().request(path)
 
+    def _redraw_thumb(self):
+        w = max(1, self._thumb_box.width())
+        if self._image is None:
+            return
+        image = self._image.copy(cover_rect(self._image.size(), w,
+                                            THUMB_H).toRect())
+        pm = QPixmap.fromImage(image.scaled(
+            w, THUMB_H, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
+        if not pm.isNull():
+            self._pix = pm
+            self._thumb.setPixmap(rounded(pm))
+            self._thumb.setStyleSheet("background: transparent;")
+
     def _thumb_loaded(self, path, png, seconds):
         if path != str(self.path):
             return
         if png:
-            image = load_image(Path(png))
-            if image is not None:
-                image = image.copy(cover_rect(image.size(), THUMB_W,
-                                              THUMB_H).toRect())
-                pm = QPixmap.fromImage(image.scaled(
-                    THUMB_W, THUMB_H, Qt.IgnoreAspectRatio,
-                    Qt.SmoothTransformation))
-            else:
-                pm = QPixmap()
-            if not pm.isNull():
-                self._thumb.setPixmap(rounded(pm))
-                self._thumb.setStyleSheet("background: transparent;")
+            self._image = load_image(Path(png))
+            self._redraw_thumb()
         if not self.shot and not self.pending and seconds > 0:
+            self._len.setText(clock(seconds))
             self._meta.setText(f"{self._label}  ·  {clock(seconds)}  ·  "
                                f"{self._size}  ·  {self._when}")
 
     def resizeEvent(self, event):
         self._wash.setGeometry(self.rect())
         self._focus_ring.setGeometry(self.rect())
+        w = self._thumb_box.width()
+        self._thumb.setGeometry(0, 0, w, THUMB_H)
+        self._tag.setGeometry(10, 10, self._tag.sizeHint().width() + 16, 24)
+        lw = self._len.sizeHint().width() + 16
+        self._len.setGeometry(w - lw - 10, 10, lw, 24)
+        self.check.setGeometry(10, THUMB_H - 28, 18, 18)
+        self._redraw_thumb()
         super().resizeEvent(event)
 
     def focusInEvent(self, event):
@@ -3943,7 +3991,7 @@ class ClipRow(QWidget):
         lift = round(2 * self._hover - 3 * self._press)
         if lift != self._lift:
             self._lift = lift
-            self._lay.setContentsMargins(10, 10 - lift, 14, 10 + lift)
+            self._lay.setContentsMargins(8, 10 - lift, 8, 10 + lift)
 
     def _selection_changed(self, on):
         self.check.setAccessibleName(
@@ -4230,6 +4278,21 @@ class Studio(QMainWindow):
         head.addWidget(Logo(28))
         head.addWidget(title)
         head.addWidget(ver_tag)
+        self.tabs = {}
+        for name, tip, slot in (
+                ("Library", "Clip library", self._tab_library),
+                ("Trim", "Trim a video clip", self._tab_trim),
+                ("Mobile", "Pair or manage your phone", self._tab_mobile)):
+            tab = QPushButton(name)
+            tab.setObjectName("tabBtn")
+            tab.setCheckable(True)
+            tab.setChecked(name == "Library")
+            tab.setCursor(Qt.PointingHandCursor)
+            tab.setToolTip(tip)
+            tab.setAccessibleName(name)
+            tab.clicked.connect(slot)
+            self.tabs[name] = tab
+            head.addWidget(tab)
         head.addStretch(1)
         gear = QPushButton()
         gear.setObjectName("winbtn")
@@ -4296,10 +4359,11 @@ class Studio(QMainWindow):
         self.scroll.setWidgetResizable(True)
         self.host = QWidget()
         self.host.setObjectName("clipHost")
-        self.list = QVBoxLayout(self.host)
+        self.list = QGridLayout(self.host)
         self.list.setContentsMargins(0, 0, 6, 0)
-        self.list.setSpacing(10)
-        self.list.addStretch(1)
+        self.list.setHorizontalSpacing(12)
+        self.list.setVerticalSpacing(12)
+        self._grid_cols = 0
         self.scroll.setWidget(self.host)
         outer.addWidget(self.scroll, 1)
 
@@ -4326,6 +4390,15 @@ class Studio(QMainWindow):
         self.storage_text = QLabel()
         self.storage_text.setObjectName("storageText")
         foot.addWidget(self.storage_text)
+        self.storage_bar = QProgressBar()
+        self.storage_bar.setObjectName("storageBar")
+        self.storage_bar.setTextVisible(False)
+        self.storage_bar.setFixedWidth(110)
+        self.storage_bar.setToolTip("Clip library size (10 GB reference)")
+        foot.addWidget(self.storage_bar)
+        self.phone_status = QLabel()
+        self.phone_status.setObjectName("phoneStatus")
+        foot.addWidget(self.phone_status)
         foot.addStretch(1)
         self.update_btn = QPushButton("Update now")
         self.update_btn.setObjectName("updateBtn")
@@ -4365,6 +4438,7 @@ class Studio(QMainWindow):
         self._fit_on_screen()
         self._remember_windowed()
         self._update_max_button()
+        QTimer.singleShot(0, self._relayout_grid)
         if self.settings.value("always_on_top", False, bool):
             self.set_always_on_top(True)
         if self._window_styled:
@@ -4401,6 +4475,7 @@ class Studio(QMainWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._fit_live()
+        QTimer.singleShot(0, self._relayout_grid)
 
     def _screen(self):
         return self.screen() or QGuiApplication.primaryScreen()
@@ -4955,11 +5030,13 @@ class Studio(QMainWindow):
         self._selected.intersection_update(
             str(p) for p in files if ".part." not in p.name)
 
-        while self.list.count() > 1:
+        while self.list.count():
             item = self.list.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        for path in files:
+        cols = self._grid_columns()
+        self._grid_cols = cols
+        for idx, path in enumerate(files):
             try:
                 row = ClipRow(path, self.refresh, self.confirm_delete,
                               self.trim_done, self._row_selected,
@@ -4967,11 +5044,12 @@ class Studio(QMainWindow):
                               on_send=self.send_to_phone)
             except OSError:
                 continue  # deleted between the scan and the row build
-            self.list.insertWidget(self.list.count() - 1, row)
+            self.list.addWidget(row, idx // cols, idx % cols)
 
         has = bool(files)
         self.scroll.setVisible(has)
         self.empty.setVisible(not has)
+        total = 0
         if has:
             try:
                 total = sum(p.stat().st_size for p in files)
@@ -4979,11 +5057,55 @@ class Studio(QMainWindow):
                 total = 0
             self.count.setText(f"{len(files)} item{'s' if len(files) != 1 else ''}"
                                f"  ·  {size_text(total)}")
-            self.storage_text.setText(f"{size_text(total)} in clips")
         else:
             self.count.setText("")
-            self.storage_text.setText("")
+        self.storage_text.setText(f"{size_text(total)} in clips")
+        self.storage_bar.setValue(min(100, int(total / (10 * 1024**3) * 100)))
+        self.phone_status.setText(
+            "Phone paired" if self.settings.value("mobile_phone")
+            else "Phone not paired")
         self._update_selection_ui()
+
+    def _grid_columns(self):
+        width = self.scroll.viewport().width() or (self.width() - 44)
+        return max(1, (max(240, width) + 12) // 262)
+
+    def _relayout_grid(self):
+        cols = self._grid_columns()
+        if cols == self._grid_cols:
+            return
+        self._grid_cols = cols
+        rows = [self.list.itemAt(i).widget() for i in range(self.list.count())]
+        for widget in rows:
+            self.list.removeWidget(widget)
+        for idx, widget in enumerate(rows):
+            self.list.addWidget(widget, idx // cols, idx % cols)
+
+    def _tab_library(self):
+        self.tabs["Library"].setChecked(True)
+        for name, tab in self.tabs.items():
+            if name != "Library":
+                tab.setChecked(False)
+
+    def _tab_trim(self):
+        self._tab_library()
+        rows = [self.list.itemAt(i).widget()
+                for i in range(self.list.count())
+                if isinstance(self.list.itemAt(i).widget(), ClipRow)]
+        row = next((r for r in rows if r.check.isChecked() and not r.shot
+                    and not r.pending), None)
+        if row is None:
+            row = next((r for r in rows if not r.shot and not r.pending), None)
+        if row is None:
+            QMessageBox(QMessageBox.Information, "Trim",
+                        "Record a clip or save a replay before trimming.",
+                        QMessageBox.Ok, self).exec()
+            return
+        row._trim()
+
+    def _tab_mobile(self):
+        self._tab_library()
+        self.pair_phone()
 
     def check_updates(self):
         """Ask GitHub for a newer desktop build without blocking the window."""

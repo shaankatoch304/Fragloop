@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.3 - 2026-12-26
+
+- Library is now a responsive thumbnail card grid (2-5 columns by window
+  width) instead of full-width rows: type badge, duration and selection box
+  sit on the thumbnail, with the filename, meta and delete button below.
+- Header gains Library / Trim / Mobile navigation tabs, and the footer shows
+  clip size with a storage bar plus phone pairing status.
+
 ## 1.2.2 - 2026-12-26
 
 - Quieter, flatter desktop UI: the library window, clip cards, Preferences and
