@@ -13,6 +13,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
+import hashlib
+import io
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (QAbstractAnimation, QEvent, QObject, QPoint,
@@ -23,6 +26,7 @@ from PySide6.QtWidgets import (QApplication, QLabel, QMainWindow, QPushButton,
                                QWidget)
 
 import studio
+import updater
 
 app = QApplication([])
 app.setStyleSheet(studio.QSS)
@@ -6957,6 +6961,471 @@ def test_auto_send_hands_clip_to_mobile(root):
     check(calls == [(clip, recorder._log)], f"auto-send calls {calls!r}")
 
 
+class _FakeResponse:
+    def __init__(self, data, url="https://github.com/fragloop", headers=None):
+        self._stream = io.BytesIO(data)
+        self._url = url
+        self.headers = headers or {}
+
+    def read(self, size=-1):
+        return self._stream.read(size)
+
+    def geturl(self):
+        return self._url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_updater_release_parsing(root):
+    import json
+
+    digest = "sha256:" + "a" * 64
+    payload = [
+        {"tag_name": "mobile-9.0.0", "draft": False, "prerelease": False,
+         "assets": [{"name": "Fragloop-Mobile-9.0.0.apk",
+                     "browser_download_url": "https://github.com/x/a.apk",
+                     "size": 10, "digest": digest}]},
+        {"tag_name": "v9.9.9", "draft": True, "prerelease": False,
+         "assets": [{"name": "Fragloop-9.9.9-win64-setup.exe",
+                     "browser_download_url": "https://github.com/x/9.9.9.exe",
+                     "size": 10, "digest": digest}]},
+        {"tag_name": "v9.8.8", "draft": False, "prerelease": True,
+         "assets": [{"name": "Fragloop-9.8.8-win64-setup.exe",
+                     "browser_download_url": "https://github.com/x/9.8.8.exe",
+                     "size": 10, "digest": digest}]},
+        {"tag_name": "v9.7.7", "draft": False, "prerelease": False,
+         "assets": [{"name": "Fragloop-9.7.7-win64-setup.exe",
+                     "browser_download_url": "http://github.com/x/9.7.7.exe",
+                     "size": 10, "digest": digest}]},
+        {"tag_name": "v1.1.0", "draft": False, "prerelease": False,
+         "assets": [{"name": "Fragloop-1.1.0-win64-setup.exe",
+                     "browser_download_url":
+                         "https://github.com/x/Fragloop-1.1.0-win64-setup.exe",
+                     "size": 100, "digest": digest}]},
+        {"tag_name": "v1.2.0", "draft": False, "prerelease": False,
+         "assets": [
+             {"name": "Fragloop-1.2.0-win64-portable.zip",
+              "browser_download_url": "https://github.com/x/p.zip",
+              "size": 200, "digest": digest},
+             {"name": "Fragloop-1.2.0-win64-setup.exe",
+              "browser_download_url":
+                  "https://github.com/x/Fragloop-1.2.0-win64-setup.exe",
+              "size": 1234, "digest": digest},
+             {"name": "SHA256SUMS.txt",
+              "browser_download_url":
+                  "https://github.com/x/SHA256SUMS.txt",
+              "size": 90, "digest": digest}]},
+    ]
+    best = updater.parse_releases(payload)
+    check(best is not None, "release not found")
+    check(best["version"] == "1.2.0" and best["size"] == 1234
+          and best["digest"] == digest and best["filename"]
+          == "Fragloop-1.2.0-win64-setup.exe", f"best {best!r}")
+    check(best["sums_url"] == "https://github.com/x/SHA256SUMS.txt",
+          f"sums url {best['sums_url']!r}")
+    check(updater.latest(payload, "1.1.0")["version"] == "1.2.0",
+          "newer release not selected for 1.1.0")
+    check(updater.latest(payload, "1.2.0") is None, "same release offered")
+    check(updater.latest(payload, "1.3.0") is None, "older release offered")
+    check(updater.is_newer("1.10.0", "1.9.9"), "1.10.0 not newer than 1.9.9")
+    check(not updater.is_newer("1.0", "1.0.0"), "1.0 != 1.0.0")
+    check(not updater.is_newer("nightly", "1.0.0"), "bad version accepted")
+    higher = [{"name": "Fragloop-1.9.0-win64-setup.exe",
+               "browser_download_url": "https://github.com/x/1.9.exe",
+               "size": 1},
+              {"name": "Fragloop-1.10.0-win64-setup.exe",
+               "browser_download_url": "https://github.com/x/1.10.exe",
+               "size": 1}]
+    check(updater.parse_releases([{"assets": higher}])["version"] == "1.10.0",
+          "numeric release sort failed")
+    try:
+        updater.parse_releases({"not": "a list"})
+    except updater.UpdateError:
+        pass
+    else:
+        check(False, "bad release list accepted")
+
+    requested = []
+
+    def open_api(request, timeout=None):
+        requested.append((request.full_url, request.get_header("User-agent"),
+                          request.get_header("Accept")))
+        return _FakeResponse(json.dumps(payload).encode())
+
+    found = updater.check("1.1.0", open_url=open_api)
+    check(found and found["version"] == "1.2.0", f"check returned {found!r}")
+    check(requested and "releases" in requested[0][0]
+          and "Fragloop-Desktop/1.1.0" == requested[0][1]
+          and requested[0][2] == "application/vnd.github+json",
+          f"API request {requested!r}")
+    check(updater.check("1.2.0", open_url=open_api) is None,
+          "check offered same version")
+
+    def failing(request, timeout=None):
+        raise OSError("offline")
+
+    try:
+        updater.check("1.1.0", open_url=failing)
+    except updater.UpdateError as exc:
+        check("GitHub" in str(exc), f"network error text {exc}")
+    else:
+        check(False, "network failure not reported")
+
+
+def test_updater_download(root):
+    data = bytes(range(256)) * 800
+    digest = hashlib.sha256(data).hexdigest()
+    release = {
+        "version": "1.2.0",
+        "filename": "Fragloop-1.2.0-win64-setup.exe",
+        "url": "https://github.com/dl/setup.exe",
+        "size": len(data),
+        "digest": "sha256:" + digest,
+        "sums_url": "",
+    }
+    folder = root / "updates"
+    folder.mkdir()
+    stale = folder / "Fragloop-1.1.0-win64-setup.exe"
+    stale.write_bytes(b"old")
+    stale_part = folder / "Fragloop-1.0.0-win64-setup.exe.part"
+    stale_part.write_bytes(b"part")
+    progress = []
+    requested = []
+
+    def open_ok(request, timeout=None):
+        requested.append(request.full_url)
+        return _FakeResponse(data, headers={"Content-Length": str(len(data))})
+
+    result = updater.download(
+        release, folder, progress=lambda d, t: progress.append((d, t)),
+        open_url=open_ok)
+    check(result == folder / "Fragloop-1.2.0-win64-setup.exe"
+          and result.read_bytes() == data, f"download result {result}")
+    check(not stale.exists() and not stale_part.exists(),
+          "previous update downloads were kept")
+    check(progress and progress[-1] == (len(data), len(data))
+          and all(0 <= done <= total == len(data)
+                  for done, total in progress)
+          and [d for d, _ in progress] == sorted(d for d, _ in progress),
+          f"progress {progress!r}")
+    check(requested == ["https://github.com/dl/setup.exe"],
+          f"download URL {requested!r}")
+
+    # A bad checksum fails and removes the .part file, leaving the old file.
+    bad = dict(release, digest="sha256:" + "0" * 64)
+    try:
+        updater.download(bad, folder, open_url=open_ok)
+    except updater.UpdateError as exc:
+        check("checksum" in str(exc).lower(), f"checkup error {exc}")
+    else:
+        check(False, "bad checksum accepted")
+    part = folder / "Fragloop-1.2.0-win64-setup.exe.part"
+    check(not part.exists(), "bad checksum left a .part file")
+    check(result.exists(), "failed download removed the valid file")
+
+    # Wrong size is rejected too.
+    try:
+        updater.download(dict(release, size=len(data) + 1), folder,
+                         open_url=open_ok)
+    except updater.UpdateError as exc:
+        check("incomplete" in str(exc).lower(), f"size error {exc}")
+    else:
+        check(False, "incomplete download accepted")
+    check(not part.exists(), "short download left a .part file")
+
+    # Cancel stops the transfer and cleans the partial file.
+    calls = {"n": 0}
+
+    def cancel():
+        calls["n"] += 1
+        return calls["n"] > 1
+
+    try:
+        updater.download(release, folder, cancel=cancel, open_url=open_ok)
+    except updater.UpdateCancelled:
+        pass
+    else:
+        check(False, "cancelled download completed")
+    check(not part.exists(), "cancelled download left a .part file")
+
+    # Fallback to SHA256SUMS.txt when the API asset digest is missing.
+    sums_calls = []
+
+    def open_sums(request, timeout=None):
+        sums_calls.append(request.full_url)
+        if request.full_url.endswith("SHA256SUMS.txt"):
+            return _FakeResponse(
+                (digest + "  Fragloop-1.2.0-win64-setup.exe\n").encode(),
+                url=request.full_url)
+        return open_ok(request, timeout)
+
+    fallback = dict(release, digest="",
+                    sums_url="https://github.com/x/SHA256SUMS.txt")
+    result2 = updater.download(fallback, root / "updates2", open_url=open_sums)
+    check(result2.read_bytes() == data and len(sums_calls) == 2,
+          f"checksum fallback calls {sums_calls!r}")
+
+    # Plain HTTP and missing checksums are refused before any download.
+    before = len(sums_calls)
+    for broken in (dict(release, url="http://github.com/x.exe"),
+                   dict(release, digest="", sums_url="")):
+        try:
+            updater.download(broken, root / "updates3", open_url=open_sums)
+        except updater.UpdateError:
+            pass
+        else:
+            check(False, f"unsafe release accepted: {broken!r}")
+    check(len(sums_calls) == before, "unsafe release touched the network")
+
+
+def test_updater_helper_and_cleanup(root):
+    app_dir = root / "Fragloop"
+    app_dir.mkdir()
+    exe = app_dir / "Fragloop.exe"
+    exe.write_bytes(b"new")
+    old = app_dir / "Fragloop.exe.old"
+    old.write_bytes(b"old")
+    prev = app_dir / "Fragloop.exe.prev"
+    prev.write_bytes(b"prev")
+    keep = app_dir / "readme.txt"
+    keep.write_text("keep")
+    removed = updater.cleanup_legacy(app_dir)
+    check(set(removed) == {old, prev}, f"legacy cleanup {removed!r}")
+    check(not old.exists() and not prev.exists(), "old app binaries kept")
+    check(exe.exists() and keep.exists(), "legacy cleanup removed wrong files")
+
+    installer = root / "Fragloop-1.2.0-win64-setup.exe"
+    installer.write_bytes(b"setup")
+    script = updater.write_helper(
+        installer, app_dir, update_dir=root / "updates",
+        log_file=root / "update.log", wait_pid=1234)
+    check(script.exists() and script.name == "apply-update.ps1",
+          "helper script missing")
+    check(script.read_bytes().startswith(b"\xef\xbb\xbf"),
+          "helper script has no UTF-8 BOM for PowerShell 5")
+    text = script.read_text(encoding="utf-8-sig")
+    check("'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'" in text,
+          "silent installer flags missing")
+    check(str(installer) in text and str(app_dir.resolve()) in text
+          and "$WaitPid = 1234" in text, "helper paths/pid missing")
+    check("'Fragloop.exe.old', 'Fragloop.exe.prev'" in text,
+          "helper cleanup list missing")
+    check("Stop-App" in text and "Start-Process" in text
+          and "Get-InstallDir" in text, "helper actions missing")
+    check(updater.UNINSTALL_KEY.split("\\")[-1] in text,
+          "helper uninstall key missing")
+    check("$PSCommandPath" in text, "helper does not remove itself")
+
+    quoted = root / "O'Brien"
+    quoted.mkdir()
+    script2 = updater.write_helper(
+        installer, quoted, update_dir=root / "updates2",
+        log_file=root / "update2.log")
+    check("O''Brien" in script2.read_text(encoding="utf-8-sig"),
+          "PowerShell single quote not escaped")
+
+    try:
+        updater.apply_update(root / "missing.exe", app_dir=app_dir)
+    except updater.UpdateError as exc:
+        check("missing" in str(exc).lower(), f"missing installer error {exc}")
+    else:
+        check(False, "missing installer started the helper")
+
+
+def test_update_dialog(root):
+    host = QWidget()
+    dialog = studio.UpdateDialog(host, "1.2.0")
+    dialog.show()
+    app.processEvents()
+    check(dialog.isWindow() and dialog is not host,
+          "update progress must be its own window")
+    check(dialog.isVisible(), "update window did not show")
+    bar = dialog.findChild(studio.QProgressBar, "updateBar")
+    percent = dialog.findChild(QLabel, "updatePercent")
+    status = dialog.findChild(QLabel, "updateStatus")
+    check(bar is not None and percent is not None and status is not None,
+          "update progress widgets missing")
+    check("1.2.0" in dialog.heading.text(), dialog.heading.text())
+    dialog.update_progress(50, 100)
+    check(percent.text() == "50%" and bar.value() == 50
+          and "of" in status.text(), f"{percent.text()} {status.text()}")
+    dialog.update_progress(200, 100)
+    check(percent.text() == "100%" and bar.value() == 100,
+          f"clamp high {percent.text()}")
+    dialog.update_progress(2048, 0)
+    check(percent.text() == "0%" and "downloaded" in status.text(),
+          f"unknown total {percent.text()} {status.text()}")
+
+    cancelled = []
+    dialog.cancel_requested.connect(lambda: cancelled.append(True))
+    dialog.cancel_btn.click()
+    app.processEvents()
+    check(cancelled == [True] and not dialog.cancel_btn.isEnabled()
+          and "Cancelling" in dialog.cancel_btn.text(),
+          f"cancel click {cancelled!r} {dialog.cancel_btn.text()!r}")
+    dialog.set_installing()
+    check("Installing" in dialog.heading.text() and dialog.cancel_btn.isHidden()
+          and bar.value() == 100, "installing state wrong")
+    dialog.close()
+    app.processEvents()
+    check(dialog.isVisible(), "installing dialog closed on X")
+    dialog.set_error("Download failed")
+    check(dialog.heading.text() == "Update failed"
+          and dialog.error.text() == "Download failed"
+          and dialog.cancel_btn.text() == "Close",
+          f"error state {dialog.heading.text()} {dialog.error.text()}")
+    dialog.close()
+    app.processEvents()
+    check(not dialog.isVisible(), "error dialog did not close")
+    dialog.deleteLater()
+    host.deleteLater()
+    app.processEvents()
+
+
+def test_update_ui_state(root):
+    class FakeButton:
+        def __init__(self):
+            self.visible = False
+            self.label = ""
+            self.enabled = True
+            self.tooltip = ""
+            self.name = ""
+
+        def setText(self, text):
+            self.label = text
+
+        def setToolTip(self, text):
+            self.tooltip = text
+
+        def setAccessibleName(self, text):
+            self.name = text
+
+        def setEnabled(self, on):
+            self.enabled = on
+
+        def show(self):
+            self.visible = True
+
+        def hide(self):
+            self.visible = False
+
+    fake = SimpleNamespace(_update_checking=True, _update_busy=False,
+                           _update_release=None, update_btn=FakeButton())
+    release = {"version": "1.3.0",
+               "filename": "Fragloop-1.3.0-win64-setup.exe"}
+    studio.Studio._on_update_checked(fake, {"release": release})
+    check(fake.update_btn.visible and fake.update_btn.label == "Update now",
+          f"available button {fake.update_btn.label!r}")
+    check("1.3.0" in fake.update_btn.tooltip
+          and "1.3.0" in fake.update_btn.name
+          and fake._update_release == release
+          and not fake._update_checking,
+          f"available state {fake.update_btn.tooltip!r} "
+          f"{fake.update_btn.name!r}")
+    fake._update_checking = True
+    studio.Studio._on_update_checked(fake, {"release": None})
+    check(not fake.update_btn.visible and fake._update_release is None,
+          "up-to-date button still visible")
+
+    class DummyDialog:
+        def __init__(self):
+            self.calls = []
+            self.error = ""
+
+        def set_installing(self):
+            self.calls.append("installing")
+
+        def update_progress(self, done, total):
+            self.calls.append((done, total))
+
+        def set_error(self, message):
+            self.error = message
+
+        def hide(self):
+            self.calls.append("hide")
+
+        def deleteLater(self):
+            self.calls.append("delete")
+
+    dialog = DummyDialog()
+    owner = SimpleNamespace(_update_dialog=dialog)
+    studio.Studio._on_update_progress(owner, {"done": 10, "total": 50})
+    studio.Studio._on_update_progress(owner, {"stage": "installing"})
+    check(dialog.calls == [(10, 50), "installing"],
+          f"progress forward {dialog.calls!r}")
+
+    owner._update_busy = True
+    owner._update_release = release
+    owner._update_checking = True
+    owner.update_btn = FakeButton()
+    owner.update_btn.setEnabled(False)
+    owner.update_btn.setText("Updating...")
+    studio.Studio._on_update_finished(
+        owner, {"ok": False, "error": "Download failed"})
+    check(not owner._update_busy and owner.update_btn.enabled
+          and owner.update_btn.label == "Update now"
+          and dialog.error == "Download failed",
+          f"error state {owner._update_busy} {owner.update_btn.label!r} "
+          f"{dialog.error!r}")
+
+    owner._update_busy = True
+    owner.update_btn.setEnabled(False)
+    studio.Studio._on_update_finished(owner, {"ok": False, "cancelled": True})
+    check(not owner._update_busy and owner.update_btn.enabled
+          and owner._update_dialog is None and "hide" in dialog.calls,
+          "cancel state did not restore the button/dialog")
+
+    events = []
+    original_download = studio.updater.download
+    original_apply = studio.updater.apply_update
+    try:
+        def fake_download(target_release, target, progress=None, cancel=None):
+            progress(50, 100)
+            return Path("setup.exe")
+
+        applied = []
+        studio.updater.download = fake_download
+        studio.updater.apply_update = lambda path: applied.append(path)
+        worker = SimpleNamespace(
+            _update_cancelled=False,
+            update_progress=SimpleNamespace(
+                emit=lambda info: events.append(("progress", info))),
+            update_finished=SimpleNamespace(
+                emit=lambda info: events.append(("finished", info))))
+        studio.Studio._update_worker(worker, release)
+        check(applied == [Path("setup.exe")],
+              f"installer not applied {applied!r}")
+        check(("progress", {"done": 50, "total": 100}) in events
+              and ("progress", {"stage": "installing"}) in events
+              and events[-1] == ("finished", {"ok": True, "release": release}),
+              f"worker events {events!r}")
+
+        events.clear()
+        worker._update_cancelled = True
+        studio.Studio._update_worker(worker, release)
+        check(applied == [Path("setup.exe")]
+              and events[-1][1].get("cancelled") is True,
+              f"cancelled worker {events!r}")
+
+        def failing_download(*args, **kwargs):
+            raise studio.updater.UpdateError("checksum mismatch")
+
+        studio.updater.download = failing_download
+        events.clear()
+        worker._update_cancelled = False
+        studio.Studio._update_worker(worker, release)
+        check(events[-1] == ("finished", {"ok": False,
+                                          "error": "checksum mismatch"}),
+              f"failed worker {events!r}")
+    finally:
+        studio.updater.download = original_download
+        studio.updater.apply_update = original_apply
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -7123,7 +7592,12 @@ def main():
              test_send_worker_reports_results,
              test_transfer_progress_dialog,
              test_preferences_mobile_page,
-             test_auto_send_hands_clip_to_mobile]
+             test_auto_send_hands_clip_to_mobile,
+             test_updater_release_parsing,
+             test_updater_download,
+             test_updater_helper_and_cleanup,
+             test_update_dialog,
+             test_update_ui_state]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:

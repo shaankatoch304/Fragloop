@@ -44,11 +44,18 @@ Copy-Item dist\Fragloop\* $stage -Recurse -Force
 $zip = "release\Fragloop-$version-win64-portable.zip"
 Remove-Item $zip -Force -ErrorAction SilentlyContinue
 Compress-Archive -Path "$stage\*" -DestinationPath $zip -CompressionLevel Optimal
+Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 
 $hashes = Get-FileHash "release\Fragloop-$version-win64-setup.exe", $zip `
     -Algorithm SHA256 |
     ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" }
 Set-Content -Path release\SHA256SUMS.txt -Value $hashes -Encoding ascii
+
+# Older desktop builds stay on GitHub Releases; keep only this version locally.
+Get-ChildItem release -ErrorAction SilentlyContinue | Where-Object {
+    $_.Name -match '^Fragloop-(\d+(?:\.\d+){0,3})-win64-(?:setup\.exe|portable\.zip|portable)$' -and
+    $Matches[1] -ne $version
+} | Remove-Item -Recurse -Force
 
 Write-Host ''
 Write-Host 'Release artifacts:'

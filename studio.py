@@ -21,6 +21,7 @@ from pathlib import Path
 
 import mobile
 import recorder
+import updater
 from PySide6.QtCore import (QByteArray, QEasingCurve, QEvent,
                             QFileSystemWatcher, QMimeData, QObject, QPointF,
                             QRect, QRectF, QSettings, QSize, Signal, Qt,
@@ -53,7 +54,7 @@ BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 THUMB_W, THUMB_H = 148, 84
 STRIP_FRAMES = 12
 STRIP_WIDTH = 260
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
@@ -348,6 +349,39 @@ QProgressBar#transferBar {
 QProgressBar#transferBar::chunk {
     background: #2f80ed; border-radius: 3px;
 }
+QPushButton#updateBtn {
+    color: #180a0c; background: #f2555a; border: none;
+    border-radius: 8px; padding: 4px 12px;
+    font-family: "Segoe UI"; font-size: 11px; font-weight: 600;
+}
+QPushButton#updateBtn:hover { background: #ff6b70; }
+QPushButton#updateBtn:pressed { background: #d9484d; }
+QPushButton#updateBtn:disabled { background: #2a1a1d; color: #8a6a6e; }
+QPushButton#updateBtn:focus { border: 1px solid #ffb3b8; }
+QDialog#updateDialog { background: #0e1117; }
+QLabel#updateStatus {
+    color: #c3cad8; font-family: "Segoe UI"; font-size: 12px;
+}
+QLabel#updatePercent {
+    color: #eef1f6; font-family: "Segoe UI"; font-size: 28px;
+    font-weight: 600;
+}
+QLabel#updateError {
+    color: #ff8a95; font-family: "Segoe UI"; font-size: 12px;
+}
+QProgressBar#updateBar {
+    background: #1b202a; border: none; border-radius: 3px;
+}
+QProgressBar#updateBar::chunk {
+    background: #f2555a; border-radius: 3px;
+}
+QPushButton#updateCancel {
+    color: #c3cad8; background: #14181f; border: 1px solid #222835;
+    border-radius: 9px; padding: 6px 14px;
+    font-family: "Segoe UI"; font-size: 12px;
+}
+QPushButton#updateCancel:hover { background: #1a1f29; border-color: #2b3342; }
+QPushButton#updateCancel:disabled { color: #59647a; }
 """
 
 
@@ -3533,6 +3567,124 @@ class TransferProgressDialog(QDialog):
         self.meta.setText("  ·  ".join(parts))
 
 
+class UpdateDialog(QDialog):
+    """Progress for downloading, verifying and installing a new version."""
+
+    cancel_requested = Signal()
+
+    def __init__(self, studio, version):
+        super().__init__(studio)
+        self.version = version
+        self.state = "downloading"
+        self.setObjectName("updateDialog")
+        self.setWindowTitle("Updating Fragloop")
+        self.setWindowIcon(app_icon())
+        self.setWindowModality(Qt.WindowModal)
+        self.setFixedSize(420, 230)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 22)
+        lay.setSpacing(8)
+
+        self.heading = QLabel(f"Downloading Fragloop {version}")
+        self.heading.setObjectName("pageTitle")
+        lay.addWidget(self.heading)
+
+        self.status = QLabel("Connecting…")
+        self.status.setObjectName("updateStatus")
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        lay.addSpacing(4)
+
+        self.percent = QLabel("0%")
+        self.percent.setObjectName("updatePercent")
+        lay.addWidget(self.percent)
+
+        self.bar = QProgressBar()
+        self.bar.setObjectName("updateBar")
+        self.bar.setAccessibleName("Update progress")
+        self.bar.setRange(0, 100)
+        self.bar.setValue(0)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(6)
+        lay.addWidget(self.bar)
+
+        self.error = QLabel("")
+        self.error.setObjectName("updateError")
+        self.error.setWordWrap(True)
+        self.error.hide()
+        lay.addWidget(self.error)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setObjectName("updateCancel")
+        self.cancel_btn.setCursor(Qt.PointingHandCursor)
+        self.cancel_btn.clicked.connect(self._on_button)
+        buttons.addWidget(self.cancel_btn)
+        lay.addLayout(buttons)
+        lay.addStretch(1)
+
+    def update_progress(self, done, total):
+        if self.state != "downloading":
+            return
+        try:
+            done = max(0, int(done or 0))
+            total = max(0, int(total or 0))
+        except (TypeError, ValueError):
+            done, total = 0, 0
+        percent = max(0, min(100, done * 100 // total)) if total else 0
+        self.bar.setValue(percent)
+        self.percent.setText(f"{percent}%")
+        self.status.setText(f"{size_text(done)} of {size_text(total)}"
+                            if total > 0 else f"{size_text(done)} downloaded")
+
+    def set_installing(self):
+        self.state = "installing"
+        self.heading.setText(f"Installing Fragloop {self.version}")
+        self.status.setText("Fragloop will close and restart by itself. "
+                            "Your clips and settings stay.")
+        self.bar.setValue(100)
+        self.percent.setText("100%")
+        self.error.hide()
+        self.cancel_btn.hide()
+
+    def set_error(self, message):
+        self.state = "error"
+        self.heading.setText("Update failed")
+        self.status.setText("Fragloop was not updated.")
+        self.error.setText(str(message or
+                               "The update could not be installed."))
+        self.error.show()
+        self.bar.hide()
+        self.percent.hide()
+        self.cancel_btn.setText("Close")
+        self.cancel_btn.setEnabled(True)
+        self.cancel_btn.show()
+
+    def set_cancelling(self):
+        self.cancel_btn.setEnabled(False)
+        self.cancel_btn.setText("Cancelling…")
+
+    def _on_button(self):
+        if self.state == "downloading":
+            if self.cancel_btn.isEnabled():
+                self.set_cancelling()
+                self.cancel_requested.emit()
+        elif self.state == "error":
+            self.accept()
+
+    def closeEvent(self, event):
+        if self.state == "downloading":
+            if self.cancel_btn.isEnabled():
+                self.set_cancelling()
+                self.cancel_requested.emit()
+            event.ignore()
+        elif self.state == "installing":
+            event.ignore()
+        else:
+            super().closeEvent(event)
+
+
 class ClipRow(QWidget):
     open_failed = Signal(str)
 
@@ -3959,6 +4111,9 @@ class Studio(QMainWindow):
     trim_done = Signal(str, list, int)
     mobile_done = Signal(object)
     mobile_progress = Signal(object)
+    update_checked = Signal(object)
+    update_progress = Signal(object)
+    update_finished = Signal(object)
     _last_windowed = None
     _edge_cursor = None
     _resize_grab = None
@@ -3979,7 +4134,15 @@ class Studio(QMainWindow):
         self.trim_done.connect(self.trim_result)
         self.mobile_done.connect(self._mobile_done)
         self.mobile_progress.connect(self._mobile_progress)
+        self.update_checked.connect(self._on_update_checked)
+        self.update_progress.connect(self._on_update_progress)
+        self.update_finished.connect(self._on_update_finished)
         self.transfer_dialog = None
+        self._update_release = None
+        self._update_busy = False
+        self._update_checking = False
+        self._update_cancelled = False
+        self._update_dialog = None
         self.settings = QSettings("Fragloop", "Studio")
         self._last_windowed = None
         self._edge_cursor = None
@@ -4141,6 +4304,15 @@ class Studio(QMainWindow):
         outer.addWidget(self.empty, 1)
 
         foot = QHBoxLayout()
+        foot.setSpacing(10)
+        self.update_btn = QPushButton("Update now")
+        self.update_btn.setObjectName("updateBtn")
+        self.update_btn.setCursor(Qt.PointingHandCursor)
+        self.update_btn.setAccessibleName("Update now")
+        self.update_btn.setToolTip("Download and install the latest version")
+        self.update_btn.clicked.connect(self.start_update)
+        self.update_btn.hide()
+        foot.addWidget(self.update_btn)
         foot.addStretch(1)
         ver = QLabel(f"v{APP_VERSION} - By Shaan Katoch")
         ver.setObjectName("version")
@@ -4162,6 +4334,11 @@ class Studio(QMainWindow):
         prune_thumb_cache()
         self.refresh()
         self._window_ready = True
+        if getattr(sys, "frozen", False):
+            QTimer.singleShot(1200, self.check_updates)
+            self.update_timer = QTimer(self)
+            self.update_timer.timeout.connect(self.check_updates)
+            self.update_timer.start(6 * 60 * 60 * 1000)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -4786,7 +4963,130 @@ class Studio(QMainWindow):
             self.count.setText("")
         self._update_selection_ui()
 
+    def check_updates(self):
+        """Ask GitHub for a newer desktop build without blocking the window."""
+        if self._update_checking or self._update_busy:
+            return
+        self._update_checking = True
+        threading.Thread(target=self._check_update_worker, daemon=True).start()
+
+    def _check_update_worker(self):
+        try:
+            release = updater.check(APP_VERSION)
+        except Exception:
+            release = None
+        self.update_checked.emit({"release": release})
+
+    def _on_update_checked(self, info):
+        self._update_checking = False
+        release = info.get("release") if isinstance(info, dict) else None
+        if self._update_busy:
+            return
+        if release:
+            version = str(release.get("version") or "")
+            self._update_release = release
+            self.update_btn.setText("Update now")
+            self.update_btn.setToolTip(f"Download and install Fragloop {version}")
+            self.update_btn.setAccessibleName(f"Update Fragloop to {version}")
+            self.update_btn.setEnabled(True)
+            self.update_btn.show()
+        else:
+            self._update_release = None
+            self.update_btn.hide()
+
+    def start_update(self):
+        release = self._update_release
+        if not release or self._update_busy:
+            return
+        self._update_busy = True
+        self._update_cancelled = False
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText("Updating…")
+        dialog = UpdateDialog(self, str(release.get("version") or ""))
+        dialog.cancel_requested.connect(self.cancel_update)
+        dialog.finished.connect(self._dismiss_update_dialog)
+        self._update_dialog = dialog
+        dialog.show()
+        threading.Thread(target=self._update_worker, args=(release,),
+                         daemon=True).start()
+
+    def cancel_update(self):
+        if not self._update_busy or self._update_cancelled:
+            return
+        self._update_cancelled = True
+        if (self._update_dialog is not None
+                and self._update_dialog.state == "downloading"):
+            self._update_dialog.set_cancelling()
+
+    def _update_worker(self, release):
+        try:
+            def progress(done, total):
+                self.update_progress.emit({"done": done, "total": total})
+
+            installer = updater.download(
+                release, updater.updates_dir(), progress=progress,
+                cancel=lambda: self._update_cancelled)
+            if self._update_cancelled:
+                raise updater.UpdateCancelled()
+            self.update_progress.emit({"stage": "installing"})
+            updater.apply_update(installer)
+            self.update_finished.emit({"ok": True, "release": release})
+        except updater.UpdateCancelled:
+            self.update_finished.emit({"ok": False, "cancelled": True})
+        except Exception as exc:
+            self.update_finished.emit({"ok": False, "error": str(exc)})
+
+    def _on_update_progress(self, info):
+        dialog = self._update_dialog
+        if dialog is None or not isinstance(info, dict):
+            return
+        if info.get("stage") == "installing":
+            dialog.set_installing()
+        else:
+            dialog.update_progress(info.get("done", 0), info.get("total", 0))
+
+    def _on_update_finished(self, result):
+        dialog = self._update_dialog
+        if result.get("ok"):
+            if dialog is not None:
+                dialog.set_installing()
+            QTimer.singleShot(150, self._close_for_update)
+            return
+        self._update_busy = False
+        self.update_btn.setEnabled(True)
+        self.update_btn.setText("Update now")
+        if result.get("cancelled"):
+            self._update_dialog = None
+            if dialog is not None:
+                dialog.hide()
+                dialog.deleteLater()
+            return
+        if dialog is not None:
+            dialog.set_error(result.get("error") or
+                             "The update could not be installed.")
+
+    def _dismiss_update_dialog(self, result=0):
+        dialog = self._update_dialog
+        self._update_dialog = None
+        if dialog is not None:
+            dialog.hide()
+            dialog.deleteLater()
+
+    def _close_for_update(self):
+        dialog = self._update_dialog
+        self._update_dialog = None
+        if dialog is not None:
+            dialog.hide()
+            dialog.deleteLater()
+        app = QApplication.instance()
+        self.close()
+        if app is not None:
+            app.quit()
+
     def closeEvent(self, event):
+        if hasattr(self, "update_timer"):
+            self.update_timer.stop()
+        self._update_cancelled = True
         if self.settings_dialog is not None:
             self.settings_dialog.close()
         if self.settings.value("remember_geometry", True, bool):

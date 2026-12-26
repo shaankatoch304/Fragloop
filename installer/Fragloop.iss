@@ -1,7 +1,7 @@
 ; Fragloop installer (Inno Setup 6)
 
 #define MyAppName "Fragloop"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "Shaan Katoch"
 #define MyAppExeName "Fragloop.exe"
 
@@ -11,7 +11,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-VersionInfoVersion=1.1.0.0
+VersionInfoVersion=1.2.0.0
 DefaultDirName={localappdata}\Programs\Fragloop
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
@@ -35,6 +35,22 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"
 Name: "autostart"; Description: "Start Fragloop with Windows"; GroupDescription: "Startup:"; Flags: checkedonce
+
+[InstallDelete]
+; In-place updates replace the whole app folder's files, so nothing from the
+; previous version is left behind. Settings (HKCU\Software\Fragloop),
+; app data and clips are untouched.
+Type: files; Name: "{app}\Fragloop.exe"
+Type: files; Name: "{app}\Fragloop.exe.old"
+Type: files; Name: "{app}\Fragloop.exe.prev"
+Type: files; Name: "{app}\ffmpeg.exe"
+Type: files; Name: "{app}\ffprobe.exe"
+Type: files; Name: "{app}\uninstall.ps1"
+Type: files; Name: "{app}\Uninstall.bat"
+Type: files; Name: "{app}\README.md"
+Type: files; Name: "{app}\LICENSE"
+Type: files; Name: "{app}\THIRD-PARTY-NOTICES.txt"
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "..\dist\Fragloop\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0 - 2026-12-26
+
+- In-app updates on Windows: Fragloop Studio checks GitHub Releases at launch
+  and every six hours, ignoring mobile-only and pre-release tags. When a newer
+  desktop build exists, an **Update now** button appears in the footer. One
+  click shows a download/install window, downloads the installer over HTTPS,
+  verifies it against the published SHA-256 checksum (API digest with
+  `SHA256SUMS.txt` fallback), then closes Fragloop, installs silently in place,
+  cleans up and relaunches the new version. Settings, phone pairing and clips
+  are kept; a cancelled or failed download leaves the current app untouched.
+- Updates and builds clean up after themselves: the installer removes the
+  previous version's program files before copying the new ones, the update
+  helper deletes the downloaded installer, stale `.old`/`.prev` binaries and
+  old update downloads after a successful install, and `build_release.ps1`
+  prunes older local desktop build artifacts after a new build succeeds.
+
 ## Mobile 1.3.0 - 2026-12-25
 
 - Rebuilt the Fragloop Mobile UI around warm charcoal surfaces, cream ink and
