@@ -1327,6 +1327,59 @@ def test_quit_keeps_active_trim(root):
           "quit left an engine .part.mp4 behind")
 
 
+def test_shutdown_not_vetoed(root):
+    import ctypes
+    import pystray
+    import recorder
+
+    icon = pystray.Icon("shutdowntest", recorder._icon_image("gray"),
+                        "shutdowntest")
+    recorder._install_shutdown_handlers(icon)
+    calls = []
+    done = threading.Event()
+    original_quit = recorder._quit
+
+    def fake_quit(icon=None, item=None):
+        calls.append(True)
+        done.set()
+
+    recorder._quit = fake_quit
+    user32 = ctypes.windll.user32
+    user32.SendMessageTimeoutW.argtypes = [
+        ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t,
+        ctypes.c_uint, ctypes.c_uint, ctypes.POINTER(ctypes.c_ssize_t)]
+    user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+
+    def send(msg, wparam):
+        result = ctypes.c_ssize_t(0)
+        ok = user32.SendMessageTimeoutW(
+            icon._hwnd, msg, wparam, 0, 0x0002, 3000, ctypes.byref(result))
+        return ok, result.value
+
+    try:
+        icon.run_detached()
+        deadline = time.monotonic() + 5
+        while (not (icon._hwnd and icon._running)
+               and time.monotonic() < deadline):
+            time.sleep(0.01)
+        check(bool(icon._hwnd), "tray window did not start")
+        ok, result = send(0x0011, 0)  # WM_QUERYENDSESSION
+        check(ok and result == 1,
+              f"WM_QUERYENDSESSION vetoed shutdown ({ok}, {result})")
+        ok, _ = send(0x0016, 0)  # WM_ENDSESSION with wParam FALSE (cancelled)
+        check(ok, "cancelled WM_ENDSESSION did not return")
+        check(not calls, "cancelled session end stopped the engine")
+        ok, _ = send(0x0016, 1)  # WM_ENDSESSION with wParam TRUE
+        check(ok, "WM_ENDSESSION did not return")
+        check(done.wait(2), "WM_ENDSESSION did not stop the engine")
+    finally:
+        recorder._quit = original_quit
+        icon.stop()
+        thread = getattr(icon, "_thread", None)
+        if thread is not None:
+            thread.join(2)
+
+
 def test_open_log(root):
     import recorder
     original_log = recorder.LOG
@@ -7558,6 +7611,7 @@ def main():
              test_screenshot_recreates_shot_folder,
              test_screenshot_reports_blocked_folder,
              test_quit_waits_for_screenshot,
+             test_shutdown_not_vetoed,
              test_buffer_start_reports_blocked_folder,
              test_buffer_start_is_serialized,
              test_recording_room_check,

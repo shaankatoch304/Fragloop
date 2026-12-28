@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.5 - 2026-12-28
+
+- Windows shutdown and restart no longer stall on Fragloop's tray engine:
+  pystray returned 0 for `WM_QUERYENDSESSION`, which Windows treats as a
+  shutdown veto. The engine now allows the query and stops the replay buffer
+  and any recording cleanly when Windows ends the session.
+
 ## 1.2.4 - 2026-12-26
 
 - Quieter clip cards: removed the duplicate duration badge and repeated type

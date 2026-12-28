@@ -2317,6 +2317,21 @@ def _hotkey_loop():
                 _log(f"hotkey action failed: {e!r}")
 
 
+def _on_session_end(wparam, lparam):
+    if wparam and not _quitting:
+        _log("Windows session ending; stopping the engine")
+        threading.Thread(target=_quit, daemon=True).start()
+    return 0
+
+
+def _install_shutdown_handlers(icon):
+    # pystray 0.19.5's window proc returns 0 for unhandled messages, so it
+    # vetoes WM_QUERYENDSESSION and Windows waits on the "apps are blocking
+    # shutdown" screen. Allow the query, then clean up once Windows confirms.
+    icon._message_handlers[0x0011] = lambda w, l: 1   # WM_QUERYENDSESSION
+    icon._message_handlers[0x0016] = _on_session_end  # WM_ENDSESSION
+
+
 def _quit(icon=None, item=None):
     global _quitting
     _quitting = True
@@ -2373,6 +2388,7 @@ def main():
             pystray.MenuItem("Quit", _quit),
         ),
     )
+    _install_shutdown_handlers(_icon)
     threading.Thread(target=_hotkey_loop, daemon=True).start()
     _buffer_start()
     _icon.run()
