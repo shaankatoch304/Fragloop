@@ -1385,17 +1385,18 @@ def _buffer_supervisor():
             fails = 0
             pending_cut = _audio_marks()
             continue
-        # A crash right after start means the pipeline is broken (missing
-        # NVENC session, bad folder permission); don't spin forever silently.
+        # A crash right after start is usually the screen being off/locked or
+        # a fullscreen mode switch; keep retrying so the buffer comes back
+        # instead of staying off until the next Alt+P.
         fails = fails + 1 if time.time() - started < 10 else 0
         _log(f"buffer ffmpeg exited ({_buffer_proc.returncode}), "
-             f"restarting (fail {fails})")
-        if fails >= 5:
-            _buffer_fail("replay buffer stopped: ffmpeg keeps failing",
-                         "Replay buffer stopped - see recorder.log")
-            return
+             f"retrying (fail {fails})")
+        if fails == 5:
+            _notify("Replay buffer interrupted - retrying automatically")
         pending_cut = _audio_marks()
-        time.sleep(2 if fails == 0 else min(30, 2 ** fails))
+        if _buffer_stop.wait(2 if fails <= 1 else min(15, 2 ** min(fails, 4))):
+            break
+        _prune_buffer()
 
 
 def _buffer_start():

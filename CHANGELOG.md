@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.6 - 2026-12-29
+
+- The replay buffer no longer gives up for good after repeated ffmpeg
+  failures (screen off/locked, fullscreen mode switches, GPU contention). It
+  keeps retrying with a capped backoff and resumes on its own, so Alt+P saves
+  the recent replay instead of restarting an empty buffer.
+
 ## 1.2.5 - 2026-12-28
 
 - Windows shutdown and restart no longer stall on Fragloop's tray engine:

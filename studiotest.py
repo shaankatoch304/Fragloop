@@ -6357,6 +6357,84 @@ def test_buffer_supervisor_waits_after_kill(root):
     check(waited, f"the killed ffmpeg was not waited for: {events!r}")
 
 
+def test_buffer_supervisor_retries_after_repeated_failures(root):
+    import recorder
+
+    class FakeProc:
+        returncode = 1
+
+        def poll(self):
+            return 1
+
+    class FakeStop:
+        def __init__(self):
+            self.set_flag = False
+            self.waits = []
+
+        def is_set(self):
+            return self.set_flag
+
+        def set(self):
+            self.set_flag = True
+
+        def clear(self):
+            self.set_flag = False
+
+        def wait(self, timeout=None):
+            self.waits.append(timeout)
+            if len(self.waits) >= 7:
+                self.set_flag = True
+            return self.set_flag
+
+    folder = root / "supervisor-retry"
+    folder.mkdir(exist_ok=True)
+    fake_stop = FakeStop()
+    starts, notices, failures = [], [], []
+    original = (
+        recorder.BUFFER_DIR, recorder._buffer_stop, recorder.subprocess.Popen,
+        recorder._buffer_proc, recorder._encoder, recorder._capture_fps,
+        recorder._video_bitrate, recorder._capture_filter,
+        recorder._video_args, recorder._keyframe_args, recorder._log,
+        recorder._notify, recorder._prune_buffer, recorder._audio_marks,
+        recorder._buffer_fail)
+
+    def popen(*args, **kwargs):
+        starts.append(1)
+        return FakeProc()
+
+    recorder.BUFFER_DIR = folder
+    recorder._buffer_stop = fake_stop
+    recorder.subprocess.Popen = popen
+    recorder._buffer_proc = None
+    recorder._encoder = lambda: "libx265"
+    recorder._capture_fps = lambda encoder: 60
+    recorder._video_bitrate = lambda: 80
+    recorder._capture_filter = lambda encoder: []
+    recorder._video_args = lambda mbps, encoder: []
+    recorder._keyframe_args = lambda fps, seg, encoder: []
+    recorder._log = lambda text: None
+    recorder._notify = notices.append
+    recorder._prune_buffer = lambda: None
+    recorder._audio_marks = lambda: {}
+    recorder._buffer_fail = lambda *args: failures.append(args)
+    try:
+        recorder._buffer_supervisor()
+    finally:
+        (recorder.BUFFER_DIR, recorder._buffer_stop,
+         recorder.subprocess.Popen, recorder._buffer_proc,
+         recorder._encoder, recorder._capture_fps, recorder._video_bitrate,
+         recorder._capture_filter, recorder._video_args,
+         recorder._keyframe_args, recorder._log, recorder._notify,
+         recorder._prune_buffer, recorder._audio_marks,
+         recorder._buffer_fail) = original
+    check(len(starts) >= 7, f"buffer stopped retrying after {len(starts)} starts")
+    check(not failures, f"transient ffmpeg exits stopped the buffer: {failures!r}")
+    check(fake_stop.waits and max(fake_stop.waits) <= 15,
+          f"retry backoff was not capped: {fake_stop.waits!r}")
+    check(any("retrying automatically" in n for n in notices),
+          f"repeated exits were not reported: {notices!r}")
+
+
 def test_buffer_start_bails_when_audio_thread_lingers(root):
     import recorder
     started = []
@@ -7700,6 +7778,7 @@ def main():
              test_replay_save_survives_unlinkable_listfile,
              test_import_survives_blocked_capture_folder,
              test_buffer_supervisor_waits_after_kill,
+             test_buffer_supervisor_retries_after_repeated_failures,
              test_buffer_start_bails_when_audio_thread_lingers,
              test_stop_survives_video_stat_loss_after_has_video,
              test_stop_saves_video_when_audio_tail_fails,
