@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.7 - 2026-12-30
+
+- Fix recording and the replay buffer failing immediately with ffmpeg exit
+  code `-2` (shown as `4294967294`) on hybrid laptops whose display is driven
+  by the integrated GPU: capture frames are now downloaded before NVENC, so
+  NVENC no longer tries to open a session on the iGPU's display device.
+- FFmpeg's actual error output is now written to `recorder.log` when the
+  buffer or a manual recording exits early, instead of only the exit code.
+
 ## 1.2.6 - 2026-12-29
 
 - The replay buffer no longer gives up for good after repeated ffmpeg

@@ -121,6 +121,7 @@ def _encoder_args(mbps, encoder):
         return [
             "-c:v", "hevc_nvenc", "-preset", "p1", "-tune", "hq",
             "-profile:v", "main10", "-highbitdepth", "1",
+            "-pix_fmt", "p010le",
             "-rc", "vbr", "-b:v", f"{mbps}M",
             "-maxrate", maxrate, "-bufsize", bufsize, "-bf", "0",
         ]
@@ -198,10 +199,11 @@ def _capture_fps(encoder=None):
     return min(_display_hz() or cap, cap)
 
 
-def _capture_filter(encoder):
-    # NVENC takes ddagrab's D3D11 frames directly; the others need system
-    # memory first.
-    return [] if encoder == "hevc_nvenc" else ["-vf", "hwdownload,format=bgra"]
+def _capture_filter(_encoder):
+    # ddagrab's D3D11 frames belong to the display adapter; on hybrid laptops
+    # that is the iGPU, which NVENC cannot open a session on (exit -2). Hand
+    # every encoder system-memory frames so NVENC uses its own GPU instead.
+    return ["-vf", "hwdownload,format=bgra"]
 
 
 def _keyframe_args(fps, seconds, encoder):
@@ -391,6 +393,19 @@ def _log(text):
                 f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {text}\n")
     except OSError:
         pass
+
+
+def _log_ffmpeg_tail(path, label):
+    """Put FFmpeg's actual error in recorder.log; its exit code alone is opaque."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4000))
+            text = f.read().decode("utf-8", "replace").strip()
+    except OSError:
+        return
+    if text:
+        _log(f"{label} ffmpeg stderr: {text[-1500:]}")
 
 
 def _auto_send(path):
@@ -1391,6 +1406,8 @@ def _buffer_supervisor():
         fails = fails + 1 if time.time() - started < 10 else 0
         _log(f"buffer ffmpeg exited ({_buffer_proc.returncode}), "
              f"retrying (fail {fails})")
+        if fails in (1, 2, 5):
+            _log_ffmpeg_tail(BUFFER_DIR / "ffmpeg.log", "buffer")
         if fails == 5:
             _notify("Replay buffer interrupted - retrying automatically")
         pending_cut = _audio_marks()
@@ -1956,10 +1973,11 @@ def _start():
         "-fps_mode", "cfr",
         "-f", "matroska", str(_video),
     ]
+    log = None
     try:
+        log = open(BUFFER_DIR / "manual_ffmpeg.log", "wb")
         _proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
-                                 stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=log,
                                  creationflags=subprocess.CREATE_NO_WINDOW)
     except OSError as e:
         # The capture threads are already running; stop the ones this start
@@ -1980,6 +1998,9 @@ def _start():
         _log(f"recording did not start: {e}")
         _notify("Recording could not start")
         return
+    finally:
+        if log:
+            log.close()
     _video_started = time.time()
     _log(f"recording started: {_final.name} at {fps} fps, {mbps} Mbps, "
          f"{encoder}")
@@ -2003,6 +2024,7 @@ def _watch_recording(p):
             if not _recording or _proc is not p:
                 return
             _log(f"recording ffmpeg exited early ({rc})")
+            _log_ffmpeg_tail(BUFFER_DIR / "manual_ffmpeg.log", "recording")
             _notify("Recording stopped unexpectedly - saving what was written")
             _toggle()
             return

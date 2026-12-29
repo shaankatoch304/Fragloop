@@ -3915,6 +3915,27 @@ def test_encoder_fallback(root):
         recorder._log, recorder._notify = original_log, original_notify
 
 
+def test_capture_downloads_before_nvenc(root):
+    import recorder
+    for name in recorder.ENCODERS:
+        check("hwdownload,format=bgra" in recorder._capture_filter(name),
+              f"{name} still feeds ddagrab's D3D11 frames to the encoder")
+    check("p010le" in recorder._video_args(80, "hevc_nvenc"),
+          "NVENC software frames lost their 10-bit pixel format")
+    logged = []
+    original = recorder._log
+    recorder._log = logged.append
+    try:
+        path = root / "ffmpeg-tail.log"
+        path.write_bytes(b"x" * 5000 + b"\nlast ffmpeg error line\n")
+        recorder._log_ffmpeg_tail(path, "buffer")
+    finally:
+        recorder._log = original
+    check(logged and "last ffmpeg error line" in logged[0]
+          and len(logged[0]) < 2000,
+          f"ffmpeg stderr tail not bounded/logged: {logged!r}")
+
+
 def test_capture_fps(root):
     import recorder
     original = recorder._display_hz
@@ -7718,7 +7739,8 @@ def main():
              test_strip_request_avoids_decoding_cache,
              test_corrupt_strip_cache_is_rebuilt,
              test_narrow_strip_cache_is_rebuilt,
-             test_video_args, test_encoder_fallback, test_capture_fps,
+             test_video_args, test_encoder_fallback,
+             test_capture_downloads_before_nvenc, test_capture_fps,
              test_keyframe_args,
              test_closed_segments, test_segment_durations,
              test_probe_duration_rejects_invalid,
