@@ -2418,7 +2418,8 @@ def test_failed_start_releases_buffer_audio_claim(root):
     recorder._mic_thread = None
     recorder._audio_thread = None
     recorder._buf_audio_thread = buffer_thread
-    recorder._buffer_on = True
+    # Buffer off: a failed direct start must still leave its audio thread alone.
+    recorder._buffer_on = False
     recorder._audio_from_buffer = False
     recorder._mic_from_buffer = False
     recorder._mic_manual = False
@@ -7645,6 +7646,312 @@ def test_update_ui_state(root):
         studio.updater.apply_update = original_apply
 
 
+def test_screenshot_uses_gdi_while_fragloop_is_capturing(root):
+    import recorder
+    shots = root / "shot-gdi-active"
+    notices, calls = [], []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        Path(cmd[-1]).write_bytes(b"png")
+        return SimpleNamespace(returncode=0)
+
+    original = (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+                recorder._log, recorder._buffer_on, recorder._recording)
+    recorder.SHOT_DIR = shots
+    recorder.subprocess.run = fake_run
+    recorder._notify = notices.append
+    recorder._log = lambda text: None
+    recorder._buffer_on = False
+    recorder._recording = True
+    try:
+        recorder._take_screenshot()
+    finally:
+        (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+         recorder._log, recorder._buffer_on, recorder._recording) = original
+    check(len(calls) == 1, f"screenshot ran {len(calls)} captures")
+    check(any("gdigrab" in part for part in calls[0])
+          and not any("ddagrab" in part for part in calls[0]),
+          "an active capture did not switch the screenshot to GDI")
+    pngs = [p for p in shots.glob("*.png") if ".part." not in p.name]
+    check(len(pngs) == 1
+          and any(text.startswith("Screenshot saved") for text in notices),
+          f"screenshot with active capture was not saved: {notices!r}")
+
+
+def test_screenshot_falls_back_to_gdi_when_duplication_busy(root):
+    import recorder
+    shots = root / "shot-gdi-fallback"
+    notices, calls = [], []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if any("ddagrab" in part for part in cmd):
+            return SimpleNamespace(returncode=1)
+        Path(cmd[-1]).write_bytes(b"png")
+        return SimpleNamespace(returncode=0)
+
+    original = (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+                recorder._log, recorder._buffer_on, recorder._recording)
+    recorder.SHOT_DIR = shots
+    recorder.subprocess.run = fake_run
+    recorder._notify = notices.append
+    recorder._log = lambda text: None
+    recorder._buffer_on = False
+    recorder._recording = False
+    try:
+        recorder._take_screenshot()
+    finally:
+        (recorder.SHOT_DIR, recorder.subprocess.run, recorder._notify,
+         recorder._log, recorder._buffer_on, recorder._recording) = original
+    check(len(calls) == 2,
+          f"screenshot did not fall back after a duplication error: {calls!r}")
+    check(any("ddagrab" in part for cmd in calls for part in cmd)
+          and any("gdigrab" in part for cmd in calls for part in cmd),
+          f"screenshot attempts were wrong: {calls!r}")
+    pngs = [p for p in shots.glob("*.png") if ".part." not in p.name]
+    check(len(pngs) == 1
+          and any(text.startswith("Screenshot saved") for text in notices),
+          f"GDI fallback screenshot was not saved: {notices!r}")
+
+
+def test_manual_start_waits_for_first_buffer_segment(root):
+    import recorder
+    folder = root / "wait-first-buffer"
+    folder.mkdir()
+    records = root / "wait-first-records"
+    seg = folder / "buf_1.mkv"
+    seg.write_bytes(b"x")
+
+    class Alive:
+        def is_alive(self):
+            return True
+
+    alive = Alive()
+    calls = []
+
+    def segments():
+        calls.append(1)
+        return [] if len(calls) == 1 else [seg]
+
+    notices = []
+    original = (recorder.BUFFER_DIR, recorder.RECORD_DIR, recorder._buffer_on,
+                recorder._buffer_thread, recorder._buf_audio_thread,
+                recorder._mic_thread, recorder._mic_setting, recorder._icon,
+                recorder._notify, recorder._log, recorder._recording,
+                recorder._proc, recorder._video, recorder._final,
+                recorder._manual_segments, recorder._manual_first,
+                recorder._manual_video_keep, recorder._manual_audio_keep,
+                recorder._audio_from_buffer, recorder._mic_from_buffer,
+                recorder._mic_manual, recorder._audio_ok,
+                recorder._closed_segments, recorder.BUFFER_START_WAIT,
+                recorder.subprocess.Popen, recorder._quitting,
+                recorder._buffer_stop.is_set())
+    recorder.BUFFER_DIR = folder
+    recorder.RECORD_DIR = records
+    recorder._buffer_on = True
+    recorder._buffer_thread = alive
+    recorder._buf_audio_thread = alive
+    recorder._mic_thread = None
+    recorder._mic_setting = lambda: None
+    recorder._icon = None
+    recorder._notify = notices.append
+    recorder._log = lambda text: None
+    recorder._recording = False
+    recorder._proc = None
+    recorder._video = None
+    recorder._manual_segments = None
+    recorder._manual_first = None
+    recorder._manual_video_keep = False
+    recorder._manual_audio_keep = False
+    recorder._audio_from_buffer = False
+    recorder._mic_from_buffer = False
+    recorder._mic_manual = False
+    recorder._closed_segments = segments
+    recorder.BUFFER_START_WAIT = 2
+    recorder.subprocess.Popen = lambda *a, **k: (
+        _ for _ in ()).throw(AssertionError("second capture started"))
+    recorder._quitting = False
+    recorder._buffer_stop.clear()
+    try:
+        recorder._start()
+        check(recorder._recording, "buffer-backed recording did not start")
+        check(recorder._proc is None,
+              "a second encoder started while the buffer was starting")
+        check(recorder._manual_segments == {seg}
+              and recorder._manual_first == seg,
+              "the first buffer segment was not picked up")
+        check(recorder._audio_from_buffer,
+              "buffer audio was not reused once the segment appeared")
+        check(any(text.startswith("Recording ->") for text in notices),
+              f"recording from buffer was not reported: {notices!r}")
+    finally:
+        (recorder.BUFFER_DIR, recorder.RECORD_DIR, recorder._buffer_on,
+         recorder._buffer_thread, recorder._buf_audio_thread,
+         recorder._mic_thread, recorder._mic_setting, recorder._icon,
+         recorder._notify, recorder._log, recorder._recording,
+         recorder._proc, recorder._video, recorder._final,
+         recorder._manual_segments, recorder._manual_first,
+         recorder._manual_video_keep, recorder._manual_audio_keep,
+         recorder._audio_from_buffer, recorder._mic_from_buffer,
+         recorder._mic_manual, recorder._audio_ok,
+         recorder._closed_segments, recorder.BUFFER_START_WAIT,
+         recorder.subprocess.Popen, recorder._quitting) = original[:26]
+        recorder._buffer_stop.set() if original[26] else recorder._buffer_stop.clear()
+
+
+def test_manual_start_refuses_conflict_with_starting_buffer(root):
+    import recorder
+    folder = root / "starting-buffer"
+    folder.mkdir()
+    records = root / "starting-buffer-records"
+
+    class Alive:
+        def is_alive(self):
+            return True
+
+    alive = Alive()
+    notices, logs = [], []
+    original = (recorder.BUFFER_DIR, recorder.RECORD_DIR, recorder._buffer_on,
+                recorder._buffer_thread, recorder._buf_audio_thread,
+                recorder._mic_thread, recorder._mic_setting, recorder._icon,
+                recorder._notify, recorder._log, recorder._recording,
+                recorder._proc, recorder._video, recorder._final,
+                recorder._manual_segments, recorder._manual_first,
+                recorder._manual_video_keep, recorder._manual_audio_keep,
+                recorder._audio_from_buffer, recorder._mic_from_buffer,
+                recorder._mic_manual, recorder._audio_ok,
+                recorder._closed_segments, recorder.BUFFER_START_WAIT,
+                recorder.subprocess.Popen, recorder._quitting,
+                recorder._buffer_stop.is_set())
+    recorder.BUFFER_DIR = folder
+    recorder.RECORD_DIR = records
+    recorder._buffer_on = True
+    recorder._buffer_thread = alive
+    recorder._buf_audio_thread = alive
+    recorder._mic_thread = None
+    recorder._mic_setting = lambda: None
+    recorder._icon = None
+    recorder._notify = notices.append
+    recorder._log = logs.append
+    recorder._recording = False
+    recorder._proc = None
+    recorder._video = None
+    recorder._manual_segments = None
+    recorder._manual_first = None
+    recorder._manual_video_keep = False
+    recorder._manual_audio_keep = False
+    recorder._audio_from_buffer = False
+    recorder._mic_from_buffer = False
+    recorder._mic_manual = False
+    recorder._closed_segments = lambda: []
+    recorder.BUFFER_START_WAIT = 0.3
+    recorder.subprocess.Popen = lambda *a, **k: (
+        _ for _ in ()).throw(AssertionError("second capture started"))
+    recorder._quitting = False
+    recorder._buffer_stop.clear()
+    try:
+        recorder._start()
+        check(not recorder._recording,
+              "a recording started beside a still-starting buffer")
+        check(recorder._proc is None and recorder._manual_segments is None,
+              "a conflicting direct capture was launched")
+        check(recorder._manual_audio_keep is False,
+              "an aborted start kept buffer audio chunks")
+        check(any("could not start" in text for text in notices),
+              f"the aborted start was not reported: {notices!r}")
+        check(any("no segments yet" in text for text in logs),
+              f"the aborted start was not logged: {logs!r}")
+    finally:
+        (recorder.BUFFER_DIR, recorder.RECORD_DIR, recorder._buffer_on,
+         recorder._buffer_thread, recorder._buf_audio_thread,
+         recorder._mic_thread, recorder._mic_setting, recorder._icon,
+         recorder._notify, recorder._log, recorder._recording,
+         recorder._proc, recorder._video, recorder._final,
+         recorder._manual_segments, recorder._manual_first,
+         recorder._manual_video_keep, recorder._manual_audio_keep,
+         recorder._audio_from_buffer, recorder._mic_from_buffer,
+         recorder._mic_manual, recorder._audio_ok,
+         recorder._closed_segments, recorder.BUFFER_START_WAIT,
+         recorder.subprocess.Popen, recorder._quitting) = original[:26]
+        recorder._buffer_stop.set() if original[26] else recorder._buffer_stop.clear()
+
+
+def test_buffer_supervisor_reports_unexpected_error(root):
+    import recorder
+    folder = root / "supervisor-error"
+    folder.mkdir(exist_ok=True)
+    events = []
+
+    class FakeProc:
+        returncode = None
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            events.append("terminate")
+
+        def kill(self):
+            events.append("kill")
+
+        def wait(self, timeout=None):
+            events.append(("wait", timeout))
+            return 0
+
+    fake = FakeProc()
+    logs, failures = [], []
+    original = (recorder.BUFFER_DIR, recorder._buffer_proc,
+                recorder._buffer_stop.is_set(), recorder._encoder,
+                recorder._capture_fps, recorder._video_bitrate,
+                recorder._capture_filter, recorder._video_args,
+                recorder._keyframe_args, recorder._prune_buffer,
+                recorder.subprocess.Popen, recorder._log, recorder._notify,
+                recorder._buffer_fail, recorder.time)
+    recorder.BUFFER_DIR = folder
+    recorder._buffer_proc = None
+    recorder._buffer_stop.clear()
+    recorder._encoder = lambda: "libx265"
+    recorder._capture_fps = lambda encoder: 60
+    recorder._video_bitrate = lambda: 80
+    recorder._capture_filter = lambda encoder: []
+    recorder._video_args = lambda mbps, encoder: []
+    recorder._keyframe_args = lambda fps, seg, encoder: []
+    recorder._prune_buffer = lambda: (_ for _ in ()).throw(
+        RuntimeError("prune boom"))
+    recorder.subprocess.Popen = lambda *args, **kwargs: fake
+    recorder._log = logs.append
+    recorder._notify = lambda text: None
+    recorder._buffer_fail = lambda log_message, user_message: failures.append(
+        (log_message, user_message))
+    recorder.time = SimpleNamespace(
+        time=time.time, monotonic=time.monotonic, sleep=lambda seconds: None)
+    try:
+        try:
+            recorder._buffer_supervisor()
+        except Exception as e:
+            raise AssertionError(f"supervisor error escaped: {e!r}")
+    finally:
+        (recorder.BUFFER_DIR, recorder._buffer_proc, recorder._encoder,
+         recorder._capture_fps, recorder._video_bitrate,
+         recorder._capture_filter, recorder._video_args,
+         recorder._keyframe_args, recorder._prune_buffer,
+         recorder.subprocess.Popen, recorder._log, recorder._notify,
+         recorder._buffer_fail, recorder.time) = (
+            original[0], original[1], original[3], original[4], original[5],
+            original[6], original[7], original[8], original[9], original[10],
+            original[11], original[12], original[13], original[14])
+        recorder._buffer_stop.set() if original[2] else recorder._buffer_stop.clear()
+    check(len(failures) == 1
+          and "unexpected" in failures[0][0].lower(),
+          f"supervisor error did not stop the buffer cleanly: {failures!r}")
+    check("terminate" in events,
+          f"a spawned buffer ffmpeg outlived the supervisor: {events!r}")
+    check(any("buffer supervisor failed" in text and "prune boom" in text
+              for text in logs),
+          f"the supervisor error was not logged: {logs!r}")
+
+
 def main():
     tests = [test_types_and_labels, test_drag_shares_file_url,
              test_drag_starts_after_threshold,
@@ -7819,7 +8126,12 @@ def main():
              test_updater_download,
              test_updater_helper_and_cleanup,
              test_update_dialog,
-             test_update_ui_state]
+             test_update_ui_state,
+             test_screenshot_uses_gdi_while_fragloop_is_capturing,
+             test_screenshot_falls_back_to_gdi_when_duplication_busy,
+             test_manual_start_waits_for_first_buffer_segment,
+             test_manual_start_refuses_conflict_with_starting_buffer,
+             test_buffer_supervisor_reports_unexpected_error]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         for test in tests:

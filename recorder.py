@@ -76,6 +76,7 @@ HOTKEY_MODS = 0x0001 | 0x4000  # Alt | MOD_NOREPEAT
 BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 REPLAY_SECONDS = 300           # default; Preferences can set 60-900 s
 SEGMENT_SECONDS = 2            # small chunks keep the freshest tail on disk
+BUFFER_START_WAIT = 5          # wait for the buffer's first segment before recording
 REPLAY_SECONDS_OVERRIDE = None  # tests pin a short buffer
 AUDIO_ROTATE_SECONDS = 300     # rolling audio chunk size
 KEEP_AUDIO_FILES = 12          # ~1 h, so a long manual recording keeps its audio
@@ -1312,6 +1313,31 @@ def _bitrate_settled(current, wait=1.5):
 
 
 def _buffer_supervisor():
+    # An unexpected error must not kill the supervisor while the audio
+    # threads keep recording and the tray still says the buffer is on.
+    global _buffer_proc
+    try:
+        _buffer_supervisor_loop()
+    except Exception as e:
+        _log(f"buffer supervisor failed: {e!r}")
+        p = _buffer_proc
+        if p is not None:
+            try:
+                if p.poll() is None:
+                    p.terminate()
+                    try:
+                        p.wait(5)
+                    except subprocess.TimeoutExpired:
+                        p.kill()
+                        p.wait(5)
+            except Exception:
+                pass
+        _buffer_proc = None
+        _buffer_fail("buffer supervisor stopped unexpectedly",
+                     "Replay buffer stopped - see recorder.log")
+
+
+def _buffer_supervisor_loop():
     global _buffer_proc
     fails = 0
     pending_cut = None
@@ -1325,8 +1351,9 @@ def _buffer_supervisor():
             "-nostdin",
             "-f", "lavfi", "-i",
             # ddagrab duplicates frames on the GPU itself: frames keep
-            # flowing on a static screen. NVENC consumes those D3D11 frames
-            # directly; the other encoders download them first.
+            # flowing on a static screen. The capture filter downloads them
+            # so every encoder, including NVENC on hybrid GPUs, gets frames
+            # on its own device.
             f"ddagrab=output_idx=0:framerate={fps}:dup_frames=true",
             *_capture_filter(encoder),
             *_video_args(mbps, encoder),
@@ -1793,45 +1820,67 @@ def _take_screenshot():
             tmp = out.with_name(out.stem + ".part.png")
             n += 1
         # Write beside the final name, then rename, so the library never shows
-        # a half-written PNG.
+        # a half-written PNG. Desktop Duplication allows only one client per
+        # output, so while Fragloop itself is capturing use GDI instead; when
+        # idle try the GPU first and fall back to GDI if another app holds it.
+        ddagrab = [
+            str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
+            # A fast input rate makes the first frame ready at once.
+            "-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=60",
+            "-vf", "hwdownload,format=bgra", "-frames:v", "1", str(tmp),
+        ]
+        gdigrab = [
+            str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "gdigrab", "-framerate", "60", "-draw_mouse", "1",
+            "-i", "desktop", "-frames:v", "1", str(tmp),
+        ]
+        commands = [gdigrab] if (_buffer_on or _recording) else [
+            ddagrab, gdigrab]
         captured = False
+        failures = []
         try:
-            r = subprocess.run(
-                [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
-                 # A fast input rate makes the first frame ready at once.
-                 "-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=60",
-                 "-vf", "hwdownload,format=bgra", "-frames:v", "1", str(tmp)],
-                check=False, creationflags=subprocess.CREATE_NO_WINDOW,
-                timeout=SHOT_TIMEOUT)
-            if r.returncode == 0:
+            for cmd in commands:
                 try:
-                    size = tmp.stat().st_size
-                except FileNotFoundError:
-                    size = 0
-                except OSError:
-                    # A scanner can lock the fresh file; keep the capture.
-                    size = 1
-                if size > 0:
-                    captured = True
-                    # One locked name (a scanner holding the file) must not
-                    # throw away a capture that is already on disk.
-                    target = out
-                    while True:
-                        if not target.exists():
-                            try:
-                                os.replace(tmp, target)
-                                break
-                            except OSError:
-                                pass
-                        if n > 20:
-                            raise OSError(f"screenshot rename failed: {target}")
-                        target = SHOT_DIR / f"{stamp}_screenshot_{n}.png"
-                        n += 1
-                    _log(f"screenshot saved: {target.name}")
-                    _notify(f"Screenshot saved: {target.name}")
-                    _auto_send(target)
-                    return
-            _log(f"screenshot failed ({r.returncode})")
+                    r = subprocess.run(
+                        cmd, check=False,
+                        creationflags=subprocess.CREATE_NO_WINDOW,
+                        timeout=SHOT_TIMEOUT)
+                except Exception as e:
+                    failures.append(repr(e))
+                    continue
+                if r.returncode == 0:
+                    try:
+                        size = tmp.stat().st_size
+                    except FileNotFoundError:
+                        size = 0
+                    except OSError:
+                        # A scanner can lock the fresh file; keep the capture.
+                        size = 1
+                    if size > 0:
+                        captured = True
+                        # One locked name (a scanner holding the file) must not
+                        # throw away a capture that is already on disk.
+                        target = out
+                        while True:
+                            if not target.exists():
+                                try:
+                                    os.replace(tmp, target)
+                                    break
+                                except OSError:
+                                    pass
+                            if n > 20:
+                                raise OSError(
+                                    f"screenshot rename failed: {target}")
+                            target = SHOT_DIR / f"{stamp}_screenshot_{n}.png"
+                            n += 1
+                        _log(f"screenshot saved: {target.name}")
+                        _notify(f"Screenshot saved: {target.name}")
+                        _auto_send(target)
+                        return
+                    failures.append("empty capture")
+                else:
+                    failures.append(f"exit {r.returncode}")
+            _log(f"screenshot failed ({', '.join(failures)})")
         except Exception as e:
             _log(f"screenshot failed: {e!r}")
         if not captured:
@@ -1913,6 +1962,24 @@ def _start():
     _manual_video_keep = False
     _manual_segments = None
     _manual_first = None
+    _manual_audio_keep = False
+    # A live buffer owns the display's only Desktop Duplication session.
+    # Wait briefly for its first segment instead of launching a second ddagrab
+    # (which would collide with the buffer's ffmpeg and save nothing).
+    segs = _closed_segments() if _buffer_on else []
+    if (_buffer_on and not segs and _buffer_thread
+            and _buffer_thread.is_alive()):
+        deadline = time.monotonic() + BUFFER_START_WAIT
+        while (time.monotonic() < deadline and _buffer_on
+               and not _buffer_stop.is_set() and not _quitting):
+            time.sleep(0.1)
+            segs = _closed_segments()
+            if segs:
+                break
+    if _buffer_on and not segs:
+        _log("recording did not start: replay buffer has no segments yet")
+        _notify("Recording could not start - replay buffer is still starting")
+        return
     # Windows rejects a second loopback capture, so reuse the buffer's audio
     _audio_from_buffer = bool(_buffer_on and _buf_audio_thread
                               and _buf_audio_thread.is_alive())
@@ -1930,7 +1997,6 @@ def _start():
         _mic_thread.start()
         _mic_ready.wait(2)
     _audio_ok = _audio_from_buffer or mic_on
-    segs = _closed_segments() if _audio_from_buffer else []
     if segs:
         # Reuse the buffer's encoder. A second 10-bit HEVC encode
         # beside the buffer is what made clips and the game choppy.

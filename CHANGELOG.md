@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.8 - 2026-12-30
+
+- Screenshots no longer fail with "capture failed" while the replay buffer or
+  a recording is active: Fragloop now takes them through Windows GDI while it
+  owns the display's Desktop Duplication session, and falls back to GDI when
+  another app is duplicating the display.
+- Starting a manual recording while the replay buffer is still filling no
+  longer launches a second conflicting Desktop Duplication capture; it waits
+  briefly for the buffer's first segment and reports if it is not ready yet.
+- An unexpected error in the replay buffer supervisor now stops the capture
+  threads and buffer cleanly with a log entry instead of silently leaving the
+  buffer marked on with audio still recording.
+- Fixed the Windows file version metadata in `version_info.txt` (was still
+  1.2.6 while the product strings said 1.2.7).
+
 ## 1.2.7 - 2026-12-30
 
 - Fix recording and the replay buffer failing immediately with ffmpeg exit
