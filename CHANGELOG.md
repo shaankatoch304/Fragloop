@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.9 - 2027-01-01
+
+- Phone discovery no longer stops when a reply on the network has a malformed
+  (non-text) name; the phone is still listed with a blank name.
+- A recording saved as `.mkv` because the final rename failed is now
+  auto-sent to the paired phone, matching the other save paths.
+- The footer's phone status now updates immediately after pairing or
+  forgetting a phone and no longer trusts corrupt saved pairing data.
+
 ## 1.2.8 - 2026-12-30
 
 - Screenshots no longer fail with "capture failed" while the replay buffer or

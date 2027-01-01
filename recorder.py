@@ -2151,6 +2151,7 @@ def _save_buffer_recording():
                                 _final.with_suffix(".mkv")):
                     _log(f"recording kept as {_final.stem}.mkv")
                     _notify("Saved as .mkv (rename failed)")
+                    _auto_send(_final.with_suffix(".mkv"))
                 else:
                     _log("recording save failed: rename failed")
                     _notify("Recording save failed - see recorder.log")

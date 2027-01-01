@@ -137,6 +137,25 @@ def test_discover():
         phone.stop()
 
 
+def test_malformed_discovery_reply():
+    base = {"fragloop": mobile.PROTOCOL, "id": "pixel-8", "port": 47826}
+    for bad in (None, 42, ["x"], {"a": 1}):
+        phone = mobile._parse_reply(
+            json.dumps(dict(base, name=bad)).encode(), "127.0.0.1")
+        check(phone == {"id": "pixel-8", "name": "", "host": "127.0.0.1",
+                        "port": 47826},
+              f"non-string name {bad!r} gave {phone!r}")
+    check(mobile._parse_reply(b"not json", "127.0.0.1") is None,
+          "garbage reply accepted")
+    long_name = mobile._parse_reply(
+        json.dumps(dict(base, name="x" * 100)).encode(), "127.0.0.1")
+    check(long_name and long_name["name"] == "x" * 64,
+          f"name not capped: {long_name!r}")
+    check(mobile._parse_reply(
+        json.dumps(dict(base, name="Pixel", id=7)).encode(), "127.0.0.1")
+        is None, "non-string id accepted")
+
+
 def test_pairing_and_settings():
     phone = FakePhone()
     _store.clear()
@@ -286,7 +305,8 @@ def test_auto_export(root):
 
 
 def main():
-    checks = [test_discover, test_pairing_and_settings, test_upload,
+    checks = [test_discover, test_malformed_discovery_reply,
+              test_pairing_and_settings, test_upload,
               test_send_rediscovers_changed_port, test_auto_export]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)

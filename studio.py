@@ -54,7 +54,7 @@ BUFFER_DIR = Path(os.environ["LOCALAPPDATA"]) / "Fragloop" / "buffer"
 THUMB_W, THUMB_H = 148, 84
 STRIP_FRAMES = 12
 STRIP_WIDTH = 260
-APP_VERSION = "1.2.8"
+APP_VERSION = "1.2.9"
 BITRATE_MIN, BITRATE_MAX = 20, 200
 AUDIO_MBPS = 0.192
 PROBE_TIMEOUT = 10          # seconds; a crafted file must not hang the window
@@ -4731,6 +4731,7 @@ class Studio(QMainWindow):
             self.settings.setValue("mobile_phone",
                                    json.dumps(phone, separators=(",", ":")))
         self.settings.sync()  # the engine reads the same value live
+        self._update_phone_status()
         if self.settings_dialog is not None:
             self.settings_dialog.update_mobile()
 
@@ -5018,6 +5019,7 @@ class Studio(QMainWindow):
 
     def refresh(self):
         files = self.clips()
+        self._update_phone_status()
         key = (self.settings.value("sort_newest", True, bool),
                tuple((str(p), 0.0 if ".part." in p.name
                       else file_mtime(p)) for p in files))
@@ -5058,10 +5060,13 @@ class Studio(QMainWindow):
             self.count.setText("")
         self.storage_text.setText(f"{size_text(total)} in clips")
         self.storage_bar.setValue(min(100, int(total / (10 * 1024**3) * 100)))
-        self.phone_status.setText(
-            "Phone paired" if self.settings.value("mobile_phone")
-            else "Phone not paired")
         self._update_selection_ui()
+
+    def _update_phone_status(self):
+        raw = self.settings.value("mobile_phone", "")
+        phone = mobile.parse_phone(raw if isinstance(raw, str) else "")
+        self.phone_status.setText(
+            "Phone paired" if phone else "Phone not paired")
 
     def _grid_columns(self):
         width = self.scroll.viewport().width() or (self.width() - 44)

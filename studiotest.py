@@ -1904,18 +1904,19 @@ def test_buffer_save_keeps_clip_when_rename_fails(root):
     original = (recorder._closed_segments, recorder._mux_buffer_segments,
                 recorder._concat_only, recorder.os, recorder._log,
                 recorder._notify, recorder._final, recorder._manual_segments,
-                recorder._manual_first)
+                recorder._manual_first, recorder._auto_send)
     recorder._closed_segments = closed
     recorder._mux_buffer_segments = mux
     recorder._concat_only = concat
     recorder.os = SimpleNamespace(
         replace=lambda src, dst: (_ for _ in ()).throw(OSError("locked")))
-    notices, logs = [], []
+    notices, logs, sent = [], [], []
     recorder._log = logs.append
     recorder._notify = notices.append
     recorder._final = final
     recorder._manual_segments = set()
     recorder._manual_first = None
+    recorder._auto_send = sent.append
     try:
         try:
             recorder._save_buffer_recording()
@@ -1927,11 +1928,13 @@ def test_buffer_save_keeps_clip_when_rename_fails(root):
         check(not final.exists(), "a broken clip was published anyway")
         check(any(".mkv" in text for text in notices),
               f"no fallback notice: {notices!r}")
+        check(sent == [fallback],
+              f"rename-failed fallback was not auto-sent: {sent!r}")
     finally:
         (recorder._closed_segments, recorder._mux_buffer_segments,
          recorder._concat_only, recorder.os, recorder._log,
          recorder._notify, recorder._final, recorder._manual_segments,
-         recorder._manual_first) = original
+         recorder._manual_first, recorder._auto_send) = original
 
 
 def test_replay_save_keeps_clip_when_rename_fails(root):
@@ -7100,6 +7103,25 @@ def test_preferences_mobile_page(root):
         studio.mic_devices = original
 
 
+def test_footer_phone_status_follows_pairing(root):
+    with sandboxed_studio(root, "phone-status") as win:
+        check(win.phone_status.text() == "Phone not paired",
+              f"initial status {win.phone_status.text()!r}")
+        saved = {"id": "p1", "name": "Pixel 8", "host": "192.168.1.9",
+                 "port": 47826, "token": "b" * 64}
+        win.set_mobile_phone(saved)
+        check(win.phone_status.text() == "Phone paired",
+              f"status after pairing {win.phone_status.text()!r}")
+        win.set_mobile_phone(None)
+        check(win.phone_status.text() == "Phone not paired",
+              f"status after forgetting {win.phone_status.text()!r}")
+        win.settings.setValue("mobile_phone", "{not json")
+        win.refresh()
+        check(win.phone_status.text() == "Phone not paired",
+              f"corrupt phone setting shown as paired: "
+              f"{win.phone_status.text()!r}")
+
+
 def test_auto_send_hands_clip_to_mobile(root):
     import recorder
     calls = []
@@ -8121,6 +8143,7 @@ def main():
              test_send_worker_reports_results,
              test_transfer_progress_dialog,
              test_preferences_mobile_page,
+             test_footer_phone_status_follows_pairing,
              test_auto_send_hands_clip_to_mobile,
              test_updater_release_parsing,
              test_updater_download,

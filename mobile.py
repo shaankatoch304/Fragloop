@@ -111,7 +111,9 @@ def _parse_reply(data, host):
         return None
     if not isinstance(reply, dict) or reply.get("fragloop") != PROTOCOL:
         return None
-    phone = {"id": reply.get("id"), "name": reply.get("name", "")[:64],
+    name = reply.get("name")
+    phone = {"id": reply.get("id"),
+             "name": name[:64] if isinstance(name, str) else "",
              "host": host, "port": reply.get("port", UPLOAD_PORT)}
     return phone if _valid_address(phone) else None
 
