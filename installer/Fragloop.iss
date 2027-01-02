@@ -1,7 +1,7 @@
 ; Fragloop installer (Inno Setup 6)
 
 #define MyAppName "Fragloop"
-#define MyAppVersion "1.2.10"
+#define MyAppVersion "1.2.11"
 #define MyAppPublisher "Shaan Katoch"
 #define MyAppExeName "Fragloop.exe"
 
@@ -11,7 +11,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-VersionInfoVersion=1.2.10.0
+VersionInfoVersion=1.2.11.0
 DefaultDirName={localappdata}\Programs\Fragloop
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
@@ -39,8 +39,9 @@ Name: "autostart"; Description: "Start Fragloop with Windows"; GroupDescription:
 [InstallDelete]
 ; In-place updates replace the whole app folder's files, so nothing from the
 ; previous version is left behind. Settings (HKCU\Software\Fragloop),
-; app data and clips are untouched.
-Type: files; Name: "{app}\Fragloop.exe"
+; app data and clips are untouched. Fragloop.exe is overwritten in place by
+; [Files] rather than deleted first: deleting the pinned executable made
+; Windows drop the app from the taskbar.
 Type: files; Name: "{app}\Fragloop.exe.old"
 Type: files; Name: "{app}\Fragloop.exe.prev"
 Type: files; Name: "{app}\ffmpeg.exe"
@@ -56,7 +57,9 @@ Type: filesandordirs; Name: "{app}\_internal"
 Source: "..\dist\Fragloop\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+; Updates keep the existing Start Menu shortcut (and with it the app's
+; taskbar pin/identity); only fresh installs create one.
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Check: not IsUpgrade
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]
@@ -77,6 +80,12 @@ Type: filesandordirs; Name: "{localappdata}\Fragloop"
 [Code]
 var
   DeleteRecordings: Boolean;
+
+function IsUpgrade(): Boolean;
+begin
+  Result := RegKeyExists(HKEY_CURRENT_USER,
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6464CB02-055E-4547-8B87-71BE26C25A94}_is1');
+end;
 
 function InitializeUninstall(): Boolean;
 begin

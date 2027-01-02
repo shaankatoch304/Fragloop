@@ -4649,6 +4649,16 @@ def test_recycle_flags(root):
         del shell.SHFileOperationW
 
 
+def test_installer_preserves_taskbar_pin(root):
+    script = (Path(__file__).with_name("installer")
+              / "Fragloop.iss").read_text(encoding="utf-8")
+    check('Type: files; Name: "{app}\\Fragloop.exe"\n' not in script,
+          "installer deletes the pinned executable during an update")
+    check("function IsUpgrade" in script
+          and 'Check: not IsUpgrade' in script,
+          "installer rewrites the Start Menu shortcut (taskbar pin) on upgrade")
+
+
 def test_uninstall(root):
     if os.name != "nt":
         return
@@ -8094,6 +8104,7 @@ def main():
              test_pcm_tail_cuts, test_pcm_tail_long_cut,
              test_mic_tail_ignores_the_previous_session,
              test_recycle_flags,
+             test_installer_preserves_taskbar_pin,
              test_uninstall,
              test_infinite_time_is_not_fatal,
              test_time_format_rolls_over_an_hour,

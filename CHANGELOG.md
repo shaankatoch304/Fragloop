@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.11 - 2027-01-02
+
+- In-app updates no longer remove the app from the taskbar: the installer
+  overwrites `Fragloop.exe` in place instead of deleting it first, and leaves
+  the existing Start Menu shortcut and taskbar pin untouched on upgrades.
+
 ## 1.2.10 - 2027-01-02
 
 - Replay buffer and manual recordings on NVIDIA no longer run a CPU colour
