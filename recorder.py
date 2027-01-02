@@ -151,7 +151,13 @@ def _encoder_args(mbps, encoder):
 
 def _video_args(mbps, encoder=None):
     """Video args shared by the replay buffer and manual recordings."""
-    return _encoder_args(mbps, encoder or _encoder())
+    encoder = encoder or _encoder()
+    args = _encoder_args(mbps, encoder)
+    if encoder == "hevc_nvenc":
+        # NVENC converts RGB to 10-bit YUV on the GPU, so it can take the
+        # downloaded BGRA frames directly instead of swscale converting on CPU.
+        args[args.index("-pix_fmt") + 1] = "bgra"
+    return args
 
 
 def _encoder_works(encoder):
@@ -200,11 +206,16 @@ def _capture_fps(encoder=None):
     return min(_display_hz() or cap, cap)
 
 
-def _capture_filter(_encoder):
+def _capture_filter(encoder):
     # ddagrab's D3D11 frames belong to the display adapter; on hybrid laptops
     # that is the iGPU, which NVENC cannot open a session on (exit -2). Hand
     # every encoder system-memory frames so NVENC uses its own GPU instead.
-    return ["-vf", "hwdownload,format=bgra"]
+    vf = "hwdownload,format=bgra"
+    if encoder == "hevc_nvenc":
+        # NVENC's RGB input path tags the stream full-range GBR; the pixels
+        # are really limited-range BT.709, and setparams changes only the tags.
+        vf += ",setparams=range=limited:colorspace=bt709"
+    return ["-vf", vf]
 
 
 def _keyframe_args(fps, seconds, encoder):

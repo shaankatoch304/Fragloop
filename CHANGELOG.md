@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.10 - 2027-01-02
+
+- Replay buffer and manual recordings on NVIDIA no longer run a CPU colour
+  conversion on every frame: NVENC takes the captured BGRA frames directly
+  and converts them to 10-bit YUV on the GPU (about 1.4 to 0.4 CPU cores for
+  a 75 fps 2560x1600 buffer in testing). Output stays Main 10 HEVC, now with
+  explicit limited-range BT.709 tags.
+
 ## 1.2.9 - 2027-01-01
 
 - Phone discovery no longer stops when a reply on the network has a malformed

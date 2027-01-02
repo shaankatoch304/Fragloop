@@ -3922,10 +3922,21 @@ def test_encoder_fallback(root):
 def test_capture_downloads_before_nvenc(root):
     import recorder
     for name in recorder.ENCODERS:
-        check("hwdownload,format=bgra" in recorder._capture_filter(name),
+        check(any("hwdownload,format=bgra" in part
+                  for part in recorder._capture_filter(name)),
               f"{name} still feeds ddagrab's D3D11 frames to the encoder")
-    check("p010le" in recorder._video_args(80, "hevc_nvenc"),
-          "NVENC software frames lost their 10-bit pixel format")
+    nvenc = recorder._video_args(80, "hevc_nvenc")
+    check(nvenc[nvenc.index("-pix_fmt") + 1] == "bgra",
+          "NVENC still round-trips frames through CPU p010le conversion")
+    check(nvenc[nvenc.index("-profile:v") + 1] == "main10"
+          and nvenc[nvenc.index("-highbitdepth") + 1] == "1",
+          f"NVENC RGB capture path lost 10-bit HEVC: {nvenc!r}")
+    check(any("setparams=range=limited:colorspace=bt709" in part
+              for part in recorder._capture_filter("hevc_nvenc")),
+          "NVENC RGB frames would be tagged full-range GBR")
+    check(not any("setparams" in part
+                  for part in recorder._capture_filter("hevc_amf")),
+          "non-NVENC capture filter changed")
     logged = []
     original = recorder._log
     recorder._log = logged.append

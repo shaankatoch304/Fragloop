@@ -19,9 +19,9 @@ and `Alt+F` saves a PNG screenshot.
 
 Prebuilt Windows builds are on the [Releases](https://github.com/shaankatoch304/Fragloop/releases) page.
 
-- **Setup (recommended)** - `Fragloop-1.2.8-win64-setup.exe`: per-user install,
+- **Setup (recommended)** - `Fragloop-1.2.10-win64-setup.exe`: per-user install,
   Start menu shortcut, optional autostart.
-- **Portable** - `Fragloop-1.2.8-win64-portable.zip`: extract anywhere and run
+- **Portable** - `Fragloop-1.2.10-win64-portable.zip`: extract anywhere and run
   `Fragloop.exe`.
 - **Checksums** — `SHA256SUMS.txt` lists the hashes of both builds.
 
@@ -204,7 +204,8 @@ HEVC is capped at 60 fps.
    software `libx265`) encodes 10-bit HEVC at the Preferences bitrate (80 Mbit/s
    average and 110 Mbit/s peaks by default) into two-second Matroska segments
    tagged with forced IDR frames, so the replay buffer can be concatenated
-   without re-encoding.
+   without re-encoding. NVENC converts the captured BGRA frames to 10-bit YUV
+   on the GPU, avoiding a CPU conversion pass on every frame.
 3. WASAPI loopback writes 48 kHz stereo PCM into rotating five-minute chunks,
    padded against the wall clock so silence does not shift the timeline.
 4. A replay save concatenates the newest segments for the chosen length, trims
